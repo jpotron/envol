@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Envol — Simulateur de balai magique</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a120a">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:Georgia,'Times New Roman',serif;color:#f3e6c4;user-select:none}
   canvas{display:block}
@@ -38,6 +40,41 @@
   kbd{background:#3a2a18;border:1px solid #8a6a3a;border-radius:4px;padding:0 6px;font-family:inherit;color:#ffe6a8}
   #flash{position:fixed;inset:0;pointer-events:none;background:rgba(255,220,120,0);transition:background .3s}
   #chill{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 40%,rgba(60,110,200,.55));opacity:0;transition:opacity .3s}
+  /* ---------- téléphone ---------- */
+  #touch{position:fixed;inset:0;z-index:5;display:none;touch-action:none;-webkit-user-select:none}
+  #joy{position:absolute;width:116px;height:116px;border-radius:50%;border:2px solid rgba(255,230,160,.45);background:rgba(20,14,8,.25);display:none;pointer-events:none}
+  #knob{position:absolute;left:33px;top:33px;width:50px;height:50px;border-radius:50%;background:radial-gradient(circle at 35% 35%,rgba(255,236,180,.85),rgba(200,150,70,.75));box-shadow:0 0 10px rgba(0,0,0,.5)}
+  .tb{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(25,16,10,.5);border:2px solid rgba(230,190,110,.6);color:#ffe9b0;font-size:24px;touch-action:none;-webkit-user-select:none;user-select:none}
+  .tb.on{background:rgba(255,200,90,.45);transform:scale(.93)}
+  #tCast{right:calc(18px + env(safe-area-inset-right));bottom:18px;width:84px;height:84px;font-size:34px;border-color:#ffb860}
+  #tTurbo{right:calc(116px + env(safe-area-inset-right));bottom:14px;width:62px;height:62px}
+  #tBrk{right:calc(192px + env(safe-area-inset-right));bottom:10px;width:52px;height:52px;font-size:20px}
+  #tAcc{right:calc(28px + env(safe-area-inset-right));bottom:116px;width:62px;height:62px}
+  #tTrick{right:calc(108px + env(safe-area-inset-right));bottom:94px;width:50px;height:50px;font-size:21px}
+  #tBroom{right:calc(30px + env(safe-area-inset-right));bottom:192px;width:52px;height:52px;font-size:21px}
+  #tTop{position:absolute;top:6px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+  #tTop .tb{position:static;width:40px;height:40px;font-size:18px}
+  #rotate{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;flex-direction:column;background:#120c06;color:#ffd77a;font-size:22px;text-align:center;padding:30px}
+  .tkeys{display:none;text-align:left;font-size:14px;line-height:1.6;margin-top:8px}
+  body.mobile #help{display:none}
+  body.mobile .keys{display:none}
+  body.mobile .tkeys{display:block}
+  body.mobile .panel{font-size:11px;line-height:1.3;padding:5px 9px;border-radius:8px}
+  body.mobile #hudL{min-width:130px;top:6px;left:calc(6px + env(safe-area-inset-left))}
+  body.mobile #hudR{min-width:140px;top:6px;right:calc(6px + env(safe-area-inset-right))}
+  body.mobile #hudF{top:54px}
+  body.mobile .big{font-size:14px}
+  body.mobile .bar{height:5px;margin-top:2px}
+  body.mobile #map{width:96px;height:96px;right:auto;bottom:auto;left:calc(8px + env(safe-area-inset-left));top:150px}
+  body.mobile #msg{font-size:17px;white-space:normal;width:70%;top:22%}
+  body.mobile #menu .box{max-height:94vh;overflow:auto;padding:12px 18px;max-width:94vw;box-sizing:border-box}
+  body.mobile h1{font-size:26px}
+  body.mobile .brooms{gap:8px;margin:6px 0}
+  body.mobile .broom{padding:6px}
+  body.mobile .broom b{font-size:14px}
+  body.mobile .broom small{font-size:11px;margin:2px 0 4px}
+  body.mobile button.go{font-size:19px;padding:8px 28px;margin-top:6px;position:sticky;bottom:2px;box-shadow:0 0 16px 6px rgba(25,16,10,.95)}
+  @media (orientation:portrait){body.mobile #rotate{display:flex}}
 </style>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/","ez-tree":"https://unpkg.com/@dgreenheck/ez-tree@1.1.0/build/ez-tree.es.js"}}</script>
 </head>
@@ -65,10 +102,16 @@
 <div id="hudF" class="panel"></div>
 <div id="help" class="panel">
   <kbd>Z</kbd>/<kbd>S</kbd> vitesse · <kbd>Q</kbd>/<kbd>D</kbd> tourner · <kbd>↑</kbd>/<kbd>↓</kbd> monter/descendre · <kbd>Espace</kbd> turbo · <kbd>E</kbd> ou clic : sort de baguette<br>
-  <kbd>B</kbd> descendre / reprendre le balai · <kbd>X</kbd> saut périlleux · <kbd>T</kbd> tonneau · <kbd>I</kbd> cape d'invisibilité · à pied : <kbd>Espace</kbd> sauter, <kbd>Maj</kbd> courir<br>
+  <kbd>B</kbd> descendre / reprendre le balai · <kbd>X</kbd> saut périlleux · <kbd>T</kbd> tonneau · <kbd>I</kbd> cape d'invisibilité · à pied (on court) : <kbd>Espace</kbd> sauter, <kbd>Maj</kbd> marcher<br>
   🌊 piquez dans le lac pour plonger · <kbd>F</kbd> suivre un volant · <kbd>G</kbd> pilote auto · <kbd>N</kbd> jour/crépuscule/nuit · <kbd>C</kbd> caméra · <kbd>V</kbd> qualité · <kbd>R</kbd> recommencer · <kbd>M</kbd> son · <kbd>Échap</kbd> pause
 </div>
 <div id="msg"></div>
+<div id="touch"><div id="joy"><div id="knob"></div></div>
+  <div class="tb" id="tCast">✨</div><div class="tb" id="tTurbo">🚀</div><div class="tb" id="tBrk">▼</div><div class="tb" id="tAcc">▲</div>
+  <div class="tb" id="tTrick">🌀</div><div class="tb" id="tBroom">🧹</div>
+  <div id="tTop"><div class="tb" id="tPause">⏸</div><div class="tb" id="tCam">🎥</div><div class="tb" id="tCloak">🧥</div><div class="tb" id="tFollow">🧭</div><div class="tb" id="tTime">🌗</div><div class="tb" id="tQual">⚙</div></div>
+</div>
+<div id="rotate"><div style="font-size:54px">📱↻</div><div>Tournez votre téléphone à l'horizontale pour jouer</div></div>
 <canvas id="map" width="190" height="190"></canvas>
 
 <div id="menu"><div class="box">
@@ -87,8 +130,13 @@
     <span><kbd>N</kbd></span><span>jour → crépuscule → nuit étoilée</span>
     <span><kbd>B</kbd></span><span>descendre du balai / le reprendre</span>
     <span><kbd>X</kbd> <kbd>T</kbd></span><span>saut périlleux / tonneau</span>
-    <span><kbd>Espace</kbd> (à pied)</span><span>sauter · <kbd>Maj</kbd> courir</span>
+    <span><kbd>Espace</kbd> (à pied)</span><span>sauter · <kbd>Maj</kbd> marcher lentement</span>
     <span><kbd>I</kbd></span><span>cape d'invisibilité</span>
+  </div>
+  <div class="tkeys">
+    🕹️ <b>Pouce gauche</b> : joystick (tourner, monter / piquer ; à pied : courir) · <b>glisser à droite</b> : regarder autour<br>
+    ✨ sort · 🚀 turbo (à pied ⤒ saut) · ▲ ▼ plus / moins vite · 🌀 looping (à pied 🤸 salto) · 🧹 descendre / reprendre le balai<br>
+    En haut : ⏸ pause · 🎥 caméra · 🧥 cape d'invisibilité · 🧭 suivre un volant · 🌗 heure · ⚙ qualité
   </div>
   <div style="margin-top:10px;font-size:14px;opacity:.88;line-height:1.55">
     🎯 Passez dans les <b style="color:#ffd24a">anneaux dorés</b> et attrapez la <b style="color:#ffd24a">Bille d'or ailée</b>.<br>
@@ -1516,6 +1564,8 @@ function spawnSpell(pos,vel,friendly,target){let sp=spells.find(s=>!s.alive);
 
 // ================== Jeu : état ==================
 let running=false,paused=false,mode=0,camMode=0,muted=false,quality=1;
+const MOBILE=/[?&]mobile=1/.test(location.search)||matchMedia('(pointer:coarse)').matches||(navigator.maxTouchPoints>0&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+const TC={jx:0,jy:0,acc:false,brk:false,turbo:false}; // état des commandes tactiles
 let curRing=0,score=0,chrono=0,chronoOn=false,shake=0,lastBump=0,elapsed=0,smokeT=0,trainT=0,trainSmokeT=0;
 let lastHurtT=-99,kills=0,castCd=0,castAnim=0,locked=null,followIdx=-1,autopilot=false,formT=0,formAcc=0,invuln=0,hurtSnd=0,chillV=0;
 const best=JSON.parse(localStorage.getItem('envol_best')||'{}');
@@ -1592,7 +1642,7 @@ addEventListener('keydown',e=>{keys[e.code]=true;
   if(k==='c'){camMode=(camMode+1)%3;msg(['Caméra poursuite','Caméra lointaine','Vue du balai'][camMode],1);}
   if(k==='r'){resetPlayer();resetCourse();msg('Retour au départ');}
   if(k==='m'){muted=!muted;if(master)master.gain.value=muted?0:.8;msg(muted?'Son coupé':'Son activé',1);}
-  if(k==='v'){quality=1-quality;bloom.enabled=!!quality;sun.castShadow=!!quality;renderer.setPixelRatio(quality?Math.min(devicePixelRatio,1.75):1);composer.setSize(innerWidth,innerHeight);treeSet.R=quality?110:65;fernSet.R=quality?80:40;rockSet.R=quality?340:200;for(const ns of[treeSet,fernSet,rockSet])ns.update(player.pos.x,player.pos.z,true);msg(quality?'Qualité haute':'Qualité basse (plus fluide)',1.4);}
+  if(k==='v'){setQuality(1-quality);msg(quality?'Qualité haute':'Qualité basse (plus fluide)',1.4);}
   if(k==='f'&&!e.repeat){followIdx=followIdx+1>=flyers.length?-1:followIdx+1;formT=0;
     if(followIdx<0){autopilot=false;msg('Vous ne suivez plus personne',1.4);}else msg(`🧹 Suivez ${flyers[followIdx].name} !  (G : pilote auto)`,2);}
   if(k==='g'&&!e.repeat){if(followIdx<0){followIdx=0;formT=0;}autopilot=!autopilot;msg(autopilot?`Pilote auto : derrière ${flyers[followIdx].name}`:'Pilote auto désactivé',1.6);}
@@ -1601,6 +1651,13 @@ addEventListener('keyup',e=>{keys[e.code]=false;});
 renderer.domElement.addEventListener('mousedown',e=>{if(!running||paused)return;
   if(document.pointerLockElement===renderer.domElement){if(e.button===0)cast();}else renderer.domElement.requestPointerLock?.();});
 addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){mouseDX+=e.movementX;mouseDY+=e.movementY;}});
+// qualité d'affichage : la version mobile réduit la résolution, les distances d'affichage et les effets
+function setQuality(q){quality=q;const f=MOBILE?.7:1,sf=q?1:.65;
+  bloom.enabled=!!q&&!MOBILE;sun.castShadow=!!q;
+  renderer.setPixelRatio(q?Math.min(devicePixelRatio,MOBILE?1.5:1.75):Math.min(devicePixelRatio,MOBILE?1.1:1));composer.setSize(innerWidth,innerHeight);
+  treeSet.R=(q?110:65)*f;fernSet.R=(q?80:40)*f;rockSet.R=(q?340:200)*f;
+  coralSet.R=150*sf*f;kelpSet.R=230*sf*f;grassSet.R=95*sf*f;seaRockSet.R=300*sf*f;glowSet.R=220*sf*f;
+  for(const ns of[treeSet,fernSet,rockSet,...seaSets])ns.update(player.pos.x,player.pos.z,true);}
 function togglePause(){paused=!paused;$('menu').style.display=paused?'flex':'none';$('go').textContent=paused?'Reprendre':'Décoller !';if(paused)document.exitPointerLock?.();}
 {
   const box=$('brooms');
@@ -1614,6 +1671,48 @@ function togglePause(){paused=!paused;$('menu').style.display=paused?'flex':'non
     stickMat.color.set(broom.col);player.speed=Math.min(player.speed,broom.max*1.6);
     $('menu').style.display='none';$('cross').style.display='block';$('hBroom').textContent='🧹 '+broom.name;showBest();};
 }
+
+// ================== Commandes tactiles (téléphone) ==================
+// joystick à gauche (apparaît là où le pouce se pose), boutons d'action à droite, glisser ailleurs = orienter la caméra
+const touchUI=$('touch');
+const press=(key,code)=>{dispatchEvent(new KeyboardEvent('keydown',{key,code}));dispatchEvent(new KeyboardEvent('keyup',{key,code}));};
+{
+  const joy=$('joy'),knob=$('knob'),R=58;let joyId=null,jx0=0,jy0=0;const looks=new Map();
+  touchUI.addEventListener('pointerdown',e=>{if(e.target!==touchUI)return;e.preventDefault();
+    if(joyId===null&&e.clientX<innerWidth*.45&&e.clientY>innerHeight*.3){joyId=e.pointerId;jx0=e.clientX;jy0=e.clientY;
+      joy.style.display='block';joy.style.left=(jx0-R)+'px';joy.style.top=(jy0-R)+'px';knob.style.transform='translate(0px,0px)';}
+    else looks.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    try{touchUI.setPointerCapture(e.pointerId);}catch(_){}});
+  touchUI.addEventListener('pointermove',e=>{
+    if(e.pointerId===joyId){let dx=e.clientX-jx0,dy=e.clientY-jy0;const d=Math.hypot(dx,dy);if(d>R){dx*=R/d;dy*=R/d;}
+      knob.style.transform=`translate(${dx}px,${dy}px)`;const dz=v=>Math.abs(v)<.12?0:(v-Math.sign(v)*.12)/.88;TC.jx=dz(dx/R);TC.jy=dz(-dy/R);}
+    else if(looks.has(e.pointerId)){const l=looks.get(e.pointerId);mouseDX+=(e.clientX-l.x)*1.7;mouseDY+=(e.clientY-l.y)*1.7;l.x=e.clientX;l.y=e.clientY;}});
+  const end=e=>{if(e.pointerId===joyId){joyId=null;TC.jx=TC.jy=0;joy.style.display='none';}looks.delete(e.pointerId);};
+  touchUI.addEventListener('pointerup',end);touchUI.addEventListener('pointercancel',end);
+  // boutons : action immédiate, ou maintenue tant que le doigt reste posé
+  const btn=(id,down,up)=>{const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();b.classList.add('on');down&&down();try{b.setPointerCapture(e.pointerId);}catch(_){}});
+    const rel=e=>{b.classList.remove('on');up&&up();};b.addEventListener('pointerup',rel);b.addEventListener('pointercancel',rel);};
+  let castRep=null;
+  btn('tCast',()=>{press('e','KeyE');castRep=setInterval(()=>press('e','KeyE'),300);},()=>clearInterval(castRep));
+  btn('tTurbo',()=>{if(player.mode==='walk')player.jumpReq=true;else TC.turbo=true;},()=>TC.turbo=false);
+  btn('tAcc',()=>TC.acc=true,()=>TC.acc=false);
+  btn('tBrk',()=>TC.brk=true,()=>TC.brk=false);
+  btn('tTrick',()=>press('x','KeyX'));
+  btn('tBroom',()=>press('b','KeyB'));
+  btn('tPause',()=>press('Escape','Escape'));
+  btn('tCam',()=>press('c','KeyC'));
+  btn('tCloak',()=>press('i','KeyI'));
+  btn('tTime',()=>press('n','KeyN'));
+  btn('tFollow',()=>press('f','KeyF'));
+  btn('tQual',()=>press('v','KeyV'));
+}
+let tcMode='';
+function updateTouchUI(){const m=player.mode==='walk'?'walk':'fly';if(m===tcMode)return;tcMode=m;
+  $('tTurbo').textContent=m==='walk'?'⤒':'🚀';$('tTrick').textContent=m==='walk'?'🤸':'🌀';
+  $('tAcc').style.display=$('tBrk').style.display=m==='walk'?'none':'flex';}
+// plein écran et paysage au décollage
+$('go').addEventListener('click',()=>{if(!MOBILE)return;const de=document.documentElement;
+  if(!document.fullscreenElement&&de.requestFullscreen)de.requestFullscreen({navigationUI:'hide'}).then(()=>screen.orientation?.lock?.('landscape')).catch(()=>{});});
 
 // ================== Mini-carte ==================
 const mc=$('map').getContext('2d');
@@ -1770,11 +1869,11 @@ function bump(strength=1){if(elapsed-lastBump<.5)return;lastBump=elapsed;if(play
 // --- à pied : marche, course, saut, saut périlleux, appel du balai
 function updateWalk(dt){
   const P=player.pos,h=player.h;
-  const turn=(keys.KeyA||keys.ArrowLeft?1:0)-(keys.KeyD||keys.ArrowRight?1:0);
-  const mv=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
-  const run=keys.ShiftLeft||keys.ShiftRight;
+  const turn=(keys.KeyA||keys.ArrowLeft?1:0)-(keys.KeyD||keys.ArrowRight?1:0)-TC.jx;
+  const mv=clamp((keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)+TC.jy,-1,1);
+  const run=!(keys.ShiftLeft||keys.ShiftRight); // course par défaut, Maj pour marcher lentement
   player.yaw+=turn*2.4*dt-mouseDX*.0025;player.camPitch=clamp(player.camPitch+mouseDY*.002,-.45,1.1);mouseDX=mouseDY=0;
-  const target=mv>0?(run?8.5:3.6):mv<0?-2.2:0;player.speed=lerp(player.speed,target,1-Math.exp(-dt*(player.onGround?8:1.5)));
+  const target=mv>0?mv*(run?8.5:3.6):mv<0?mv*2.2:0;player.speed=lerp(player.speed,target,1-Math.exp(-dt*(player.onGround?8:1.5)));
   fwd.set(Math.sin(player.yaw),0,Math.cos(player.yaw));
   const nx=P.x+fwd.x*player.speed*dt,nz=P.z+fwd.z*player.speed*dt,nh=terrainH(nx,nz);
   let ok=nh>-1.1&&!(player.onGround&&nh-P.y>.9);
@@ -1825,10 +1924,10 @@ function update(dt){
   else{
   // --- commandes
   const landing=player.mode==='landing';
-  const turn=landing?0:(keys.KeyA||keys.ArrowLeft?1:0)-(keys.KeyD||keys.ArrowRight?1:0);
-  const climb=landing?0:(keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);
-  const acc=keys.KeyW&&!landing?1:0,brk=keys.KeyS&&!landing?1:0;
-  turbo=!landing&&(keys.Space||keys.ShiftLeft||keys.ShiftRight)&&player.boost>0;
+  const turn=landing?0:clamp((keys.KeyA||keys.ArrowLeft?1:0)-(keys.KeyD||keys.ArrowRight?1:0)-TC.jx,-1,1);
+  const climb=landing?0:clamp((keys.ArrowUp?1:0)-(keys.ArrowDown?1:0)+TC.jy,-1,1);
+  const acc=(keys.KeyW||TC.acc)&&!landing?1:0,brk=(keys.KeyS||TC.brk)&&!landing?1:0;
+  turbo=!landing&&(keys.Space||keys.ShiftLeft||keys.ShiftRight||TC.turbo)&&player.boost>0;
   sf=clamp(player.speed/broom.max,0,1.6);
   const manual=turn||climb||acc||brk||mouseDX||mouseDY;
   const tr=player.trick;
@@ -1970,6 +2069,7 @@ function update(dt){
   if(shake>0){shake=Math.max(0,shake-dt);camera.position.add(V(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(shake*1.5));}
   camera.fov=lerp(camera.fov,player.mode==='walk'?60:66+20*clamp(player.speed/(broom.max*1.6),0,1),1-Math.exp(-dt*3));camera.updateProjectionMatrix();
   if(!inSea)tickGrass(P);else grass.mesh.visible=grass.flowers.visible=false;
+  if(MOBILE)updateTouchUI();
   // --- audio
   if(windGain){windGain.gain.setTargetAtTime((inSea?.12:.04)+(inSea?.3:.35)*clamp(player.speed/(broom.max*1.6),0,1),actx.currentTime,.1);windFilter.frequency.setTargetAtTime(inSea?110+player.speed*5:250+player.speed*22,actx.currentTime,.1);}
   // --- HUD
@@ -2000,8 +2100,9 @@ function loop(){
   if(sc.right!==ext){sc.left=sc.bottom=-ext;sc.right=sc.top=ext;sc.updateProjectionMatrix();}
   if(quality)composer.render();else renderer.render(scene,camera);
 }
+if(MOBILE){document.body.classList.add('mobile');touchUI.style.display='block';setQuality(0);}
 player.g.visible=false;arrow.visible=false;
-window.__envol={scene,camera,renderer,composer,bloom,player,enemies,flyers,npcs,sea:{sets:seaSets,fishMesh,enterSea,leaveSea,seaFloorH,seaDepth,pearls,landmarks,abyss,schools,get inSea(){return inSea;}},step:(dt,n)=>{for(let i=0;i<n;i++)update(dt);},dbg:()=>({locked:locked&&locked.name,castCd,running,paused,spells:spells.filter(s=>s.alive).length})};
+window.__envol={TC,MOBILE,setQuality,scene,camera,renderer,composer,bloom,player,enemies,flyers,npcs,sea:{sets:seaSets,fishMesh,enterSea,leaveSea,seaFloorH,seaDepth,pearls,landmarks,abyss,schools,get inSea(){return inSea;}},step:(dt,n)=>{for(let i=0;i<n;i++)update(dt);},dbg:()=>({locked:locked&&locked.name,castCd,running,paused,spells:spells.filter(s=>s.alive).length})};
 loop();
 </script>
 </body>
