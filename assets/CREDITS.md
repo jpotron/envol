@@ -6,4 +6,10 @@ Toutes les textures, ciels HDR et modèles de ce dossier viennent de **Poly Have
 - Ciels HDR : kloofendal_48d_partly_cloudy_puresky (jour), belfast_sunset_puresky (crépuscule)
 - Modèles : rock_moss_set_01, fern_02
 
+Les personnages (dossier `characters/`) viennent de **Quaternius** (https://quaternius.com), licence **CC0**, versions gratuites :
+- Universal Base Characters (têtes, coiffures, barbe)
+- Modular Character Outfits – Fantasy (tenues Rôdeur et Paysan)
+- Universal Animation Library (animations)
+Les textures ont été réduites en JPG 1024 px.
+
 Les arbres sont générés en direct par **EZ-Tree** (@dgreenheck/ez-tree, licence MIT), chargé depuis unpkg.

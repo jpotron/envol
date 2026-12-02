@@ -109,6 +109,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {Tree} from 'ez-tree';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 // ================== Outils ==================
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -573,7 +574,7 @@ function gltfParts(gltf,sink){const out=[];gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o=>{if(!o.isMesh)return;const g=o.geometry.clone().applyMatrix4(o.matrixWorld);g.computeBoundingBox();const b=g.boundingBox;
     g.translate(-(b.min.x+b.max.x)/2,-b.min.y-(b.max.y-b.min.y)*sink,-(b.min.z+b.max.z)/2);out.push([{geo:g,mat:o.material}]);});return out;}
 const gltfLoader=new GLTFLoader();
-gltfLoader.load(ASSET+'models/rock_moss_set_01/rock_moss_set_01.gltf',g=>{for(const parts of gltfParts(g,.22))rockSet.addVariant(parts);rockSet.update(player.pos.x,player.pos.z,true);});
+gltfLoader.load(ASSET+'models/rock_moss_set_01/rock_moss_set_01.gltf',g=>{for(const parts of gltfParts(g,.22))rockSet.addVariant(parts);rockSet.update(camera.position.x,camera.position.z,true);});
 gltfLoader.load(ASSET+'models/fern_02/fern_02.gltf',g=>{for(const parts of gltfParts(g,0)){parts[0].shadow=false;parts[0].mat.side=THREE.DoubleSide;fernSet.addVariant(parts);}});
 
 // ================== Herbe haute et fleurs autour du joueur ==================
@@ -672,7 +673,109 @@ function drawLabel(L,frac){const g=L.ctx;g.clearRect(0,0,256,L.c.height);let fs=
 // ================== Personnages ==================
 function addTo(parent,geo,mat,x,y,z){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;}
 function limb(a,b,r1,r2,mat){const d=V().subVectors(b,a);const L=d.length();const m=new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,L,7),mat);m.position.copy(a).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(UP,d.normalize());m.castShadow=true;return m;}
+// ================== Personnages réalistes (Quaternius, CC0) ==================
+// tenue complète (squelette « Regular ») + tête et coiffure d'autres modèles, re-liées os par os ; animations de la Universal Animation Library
+const CH=ASSET+'characters/',charSrc={},CLIP={},humans=[];let charsOK=false;
+try{
+  const ld=f=>gltfLoader.loadAsync(CH+f);
+  const names=['Superhero_Male_FullBody','Superhero_Female_FullBody','Male_Ranger','Female_Ranger','Male_Peasant','Female_Peasant','Hair_Beard','Hair_Buns','Hair_Buzzed','Hair_BuzzedFemale','Hair_Long','Hair_SimpleParted'];
+  const [anim,...gs]=await Promise.all([ld('UAL1_Standard.glb'),...names.map(n=>ld(n+'.gltf'))]);
+  names.forEach((n,i)=>charSrc[n]=gs[i]);
+  for(const c of anim.animations){ // on garde les rotations (et la hauteur du bassin) pour respecter les proportions de chaque squelette
+    c.tracks=c.tracks.filter(t=>t.name.endsWith('.quaternion')||t.name==='pelvis.position');CLIP[c.name]=c;}
+  const armR=/(clavicle|upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)\w*_r\.quaternion$/;
+  CLIP.CastArm=new THREE.AnimationClip('CastArm',-1,CLIP.Spell_Simple_Shoot.tracks.filter(t=>armR.test(t.name)));
+  // têtes : triangles du corps complet dominés par les os Head / neck_01
+  for(const sx of['Male','Female']){const sc=charSrc[`Superhero_${sx}_FullBody`].scene;const parts=[];
+    sc.traverse(m=>{if(!m.isSkinnedMesh)return;
+      if(/^Eyes$|Face\.001/.test(m.name)){parts.push({m,geo:m.geometry,kind:'eyes'});return;}
+      if(/brow|^Face$/i.test(m.name)){parts.push({m,geo:m.geometry,kind:'brows'});return;}
+      const g=m.geometry,si=g.attributes.skinIndex,sw=g.attributes.skinWeight,bn=m.skeleton.bones.map(b=>b.name);
+      const keep=new Set([bn.indexOf('Head'),bn.indexOf('neck_01')]),kv=new Uint8Array(si.count);
+      for(let i=0;i<si.count;i++){let b=0,bi=-1;for(let k=0;k<4;k++){const w=sw.getComponent(i,k);if(w>b){b=w;bi=si.getComponent(i,k);}}kv[i]=keep.has(bi)?1:0;}
+      const ix=g.index.array,out=[];for(let i=0;i<ix.length;i+=3)if(kv[ix[i]]&&kv[ix[i+1]]&&kv[ix[i+2]])out.push(ix[i],ix[i+1],ix[i+2]);
+      const ng=g.clone();ng.setIndex(out);const bb=new THREE.Box3(),pa=g.attributes.position,tv=new THREE.Vector3();for(let i=0;i<pa.count;i++)if(kv[i])bb.expandByPoint(tv.fromBufferAttribute(pa,i));ng.boundingBox=bb;parts.push({m,geo:ng,kind:'head'});});
+    charSrc['head'+sx]=parts;}
+  charsOK=true;
+}catch(e){console.warn('Personnages réalistes indisponibles',e);}
+const SKIN_REF=new THREE.Color(0xe8c3a0);
+// longue cape de sorcier (fixe), des épaules aux mollets
+const cloakGeos={};
+function cloakGeo(L){if(cloakGeos[L])return cloakGeos[L];const g=new THREE.PlaneGeometry(1,1,6,10),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){const x=p.getX(i),t=.5-p.getY(i);const w=x*(.5+.42*t);p.setXYZ(i,w,-t*L,-.04-.2*t*t-.12*w*w);}
+  g.computeVertexNormals();return cloakGeos[L]=g;}
+// objet accroché à un os, aligné sur les axes du personnage au repos (pour poser lunettes, baguette, chapeau…)
+function boneHolder(root,bone,local){root.updateMatrixWorld(true);
+  const q=new THREE.Quaternion();bone.getWorldQuaternion(q);const r=new THREE.Quaternion();root.getWorldQuaternion(r);
+  const h=new THREE.Object3D();h.quaternion.copy(q.invert().multiply(r));if(local)h.position.copy(local);bone.add(h);return h;}
+class Anim{
+  constructor(root){this.mixer=new THREE.AnimationMixer(root);this.acts={};this.cur=null;this.cast=0;}
+  act(n){return this.acts[n]||(this.acts[n]=this.mixer.clipAction(CLIP[n]));}
+  play(n,fade=.25,ts=1){const a=this.act(n);if(this.cur===n){a.timeScale=ts;return;}
+    a.reset();a.timeScale=ts;a.setEffectiveWeight(1);a.fadeIn(fade).play();if(this.cur)this.acts[this.cur].fadeOut(fade);this.cur=n;}
+  loco(v){if(v<.08)this.play('Idle_Loop');else if(v<1.05)this.play('Walk_Loop',.25,clamp(v*1.15,.6,1.4));else if(v<1.3)this.play('Jog_Fwd_Loop',.25,clamp(v*.85,.8,1.2));else this.play('Sprint_Loop',.25,1);}
+  castNow(){const a=this.act('CastArm');a.reset();a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;a.timeScale=1.4;a.setEffectiveWeight(4);a.play();this.cast=.9;}
+  update(dt){if(this.cast>0){this.cast-=dt;if(this.cast<=0)this.act('CastArm').fadeOut(.2);}this.mixer.update(dt);}
+}
+function makeRealHuman(o){
+  const sx=o.f?'Female':'Male',outfit=o.outfit||(o.hood?'Ranger':'Peasant');
+  const g=new THREE.Group(),body=new THREE.Group();g.add(body);body.scale.setScalar(o.scale||1);
+  const root=SkeletonUtils.clone(charSrc[`${sx}_${outfit}`].scene);body.add(root);
+  let skel=null;const robeCol=new THREE.Color(o.robe??0x444444);
+  const skinK=new THREE.Color(o.skin||0xe8c3a0);skinK.r/=SKIN_REF.r;skinK.g/=SKIN_REF.g;skinK.b/=SKIN_REF.b;
+  const skinMats=[];
+  root.traverse(m=>{if(!m.isSkinnedMesh)return;skel=skel||m.skeleton;m.castShadow=true;m.receiveShadow=true;m.frustumCulled=false;
+    if(/Hood/.test(m.name))m.visible=!!o.hood;
+    m.material=m.material.clone();
+    if(/Regular/.test(m.material.name)){m.material.color.copy(skinK);skinMats.push(m.material);}
+    else{m.material.color.copy(robeCol).multiplyScalar(2.2);if(/Belt|Bracer|Pauldron|Boots|Feet/.test(m.name))m.material.color.lerp(new THREE.Color(1,1,1),.55);}});
+  const bones={};skel.bones.forEach(b=>bones[b.name]=b);
+  const arm=root.getObjectByName('Armature')||root;
+  const bind=(src,geo,mat)=>{const sm=new THREE.SkinnedMesh(geo,mat);
+    sm.bind(new THREE.Skeleton(src.skeleton.bones.map(b=>bones[b.name]),src.skeleton.boneInverses),src.bindMatrix);
+    sm.castShadow=true;sm.receiveShadow=true;sm.frustumCulled=false;arm.add(sm);return sm;};
+  // tête, yeux, sourcils
+  let headInfo=null;
+  for(const p of charSrc['head'+sx]){const mat=p.m.material.clone();
+    if(p.kind==='head'){mat.color.copy(skinK);skinMats.push(mat);}
+    if(p.kind==='brows'){mat.map=null;mat.color.set(o.hair??0x3a2a1a);}
+    bind(p.m,p.geo,mat);
+    if(p.kind==='head'){const bb=p.geo.boundingBox,c=bb.getCenter(new THREE.Vector3());
+      const hi=p.m.skeleton.bones.findIndex(b=>b.name==='Head');const loc=c.clone().applyMatrix4(p.m.skeleton.boneInverses[hi]);
+      headInfo={loc,top:bb.max.y-c.y,front:bb.max.z-c.z,half:(bb.max.x-bb.min.x)/2};}}
+  // coiffure, barbe (la couleur remplace la texture, la normale garde le détail des mèches)
+  const hairMat=src=>{const m=src.clone();m.map=null;m.color.set(o.hair??0x3a2a1a);m.roughness=.75;return m;};
+  const HS=o.f?{short:'Buns',long:'Long',bushy:'Long'}:{short:'SimpleParted',long:'Long',bushy:'SimpleParted'};
+  const hs=o.hairStyle||'short';
+  const addHair=(n,col)=>charSrc['Hair_'+n].scene.traverse(m=>{if(m.isSkinnedMesh){const mt=hairMat(m.material);if(col!=null)mt.color.set(col);bind(m,m.geometry,mt);}});
+  if(hs!=='bald'&&!o.hood)addHair(HS[hs]||'SimpleParted');
+  if(o.beard)addHair('Beard',o.beardCol??o.hair);
+  // points d'attache
+  const head=boneHolder(root,bones.Head,headInfo.loc);
+  root.updateMatrixWorld(true);const inv=new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const hp=bones.hand_r.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv),mp=bones.middle_01_r.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+  const hand=boneHolder(root,bones.hand_r);hand.userData.dir=mp.sub(hp).normalize();
+  const neck=boneHolder(root,bones.neck_01),chest=boneHolder(root,bones.spine_03);
+  if(o.glasses){const gm=M(o.glassesCol||0xc8a040,{metalness:.9,roughness:.3});const r=headInfo.half*.32;
+    for(const x of[-1,1])addTo(head,new THREE.TorusGeometry(r,.006,6,16),gm,x*r*1.15,headInfo.top*.18,headInfo.front+.008);
+    addTo(head,new THREE.BoxGeometry(r*.5,.006,.006),gm,0,headInfo.top*.18,headInfo.front+.01);}
+  if(o.beard==='long')addTo(head,new THREE.ConeGeometry(.075,.5,12).rotateX(Math.PI),M(o.beardCol||o.hair,{roughness:1}),0,-headInfo.top-.33,headInfo.front*.45);
+  if(o.hat){const hm=M(o.hat,{roughness:.9});addTo(head,new THREE.CylinderGeometry(.25,.25,.02,20),hm,0,headInfo.top*.95,-.01);const c=addTo(head,new THREE.ConeGeometry(.15,.52,16),hm,0,headInfo.top*.95+.26,-.03);c.rotation.x=-.18;}
+  if(o.hood){for(const x of[-1,1]){const e=addTo(head,new THREE.SphereGeometry(.018,6,4),new THREE.MeshBasicMaterial({color:new THREE.Color(.2,2.5,.6)}),x*headInfo.half*.35,headInfo.top*.15,headInfo.front-.01);e.castShadow=false;}}
+  if(o.scarf){const sc=addTo(neck,new THREE.TorusGeometry(.085,.035,8,16),M(o.scarf,{roughness:1}),0,0,0);sc.rotation.x=Math.PI/2;
+    addTo(neck,new THREE.BoxGeometry(.07,.3,.03),M(o.scarf2||o.scarf,{roughness:1}),.05,-.17,.1);}
+  if(!o.noCloak&&!(outfit==='Ranger'&&!o.hood)){const cl=new THREE.Mesh(cloakGeo(o.f?1.15:1.25),M(o.robe??0x222222,{side:THREE.DoubleSide,roughness:.9,map:grainTex}));cl.castShadow=true;cl.position.set(0,.2,-.12);chest.add(cl);}
+  const an=new Anim(root);
+  // hauteur et recul du bassin en position assise (pour s'asseoir sur le balai)
+  an.play('Sitting_Idle_Loop',0);an.mixer.update(.01);root.updateMatrixWorld(true);
+  const pv=bones.pelvis.getWorldPosition(new THREE.Vector3()).applyMatrix4(new THREE.Matrix4().copy(root.matrixWorld).invert());
+  an.play('Idle_Loop',0);an.mixer.update(0);
+  const dummy=()=>new THREE.Object3D();const armRd=dummy();armRd.userData.hand=hand;
+  const h={g,body,root,legL:dummy(),legR:dummy(),armL:dummy(),armR:armRd,head,neck,chest,anim:an,seatH:pv.y,seatZ:pv.z,skinMats,real:true};
+  humans.push(h);return h;
+}
 function makeHuman(o){
+  if(charsOK){try{return makeRealHuman(o);}catch(e){console.warn('personnage',e);}}
   const g=new THREE.Group(),body=new THREE.Group();g.add(body);body.scale.setScalar(o.scale||1);
   const robe=M(o.robe,{roughness:.92}),skin=M(o.skin||0xe8c3a0,{roughness:.65}),hair=M(o.hair??0x3a2a1a,{roughness:.95,side:THREE.DoubleSide}),dark=M(0x1a1410,{roughness:.6});
   const leg=x=>{const p=new THREE.Group();p.position.set(x,.92,0);body.add(p);addTo(p,new THREE.CylinderGeometry(.085,.075,.85,8).translate(0,-.43,0),M(o.pants||0x2a2a30),0,0,0);addTo(p,new THREE.BoxGeometry(.14,.1,.28),dark,0,-.88,.05);return p;};
@@ -705,18 +808,25 @@ function makeHuman(o){
   if(o.hat){const hm=M(o.hat,{roughness:.9});addTo(head,new THREE.CylinderGeometry(.32,.32,.025,20),hm,0,.12,0);const c=addTo(head,new THREE.ConeGeometry(.19,.62,16),hm,0,.43,-.02);c.rotation.x=-.18;}
   return {g,body,legL,legR,armL,armR,head};
 }
-function animWalk(h,ph,amt){const s=Math.sin(ph)*amt;h.legL.rotation.x=s*.7;h.legR.rotation.x=-s*.7;h.armL.rotation.x=-s*.5;h.armR.rotation.x=s*.5;h.body.position.y=Math.abs(Math.cos(ph))*.05*amt;}
-function makeWand(armGroup,glowCol){const w=addTo(armGroup,new THREE.CylinderGeometry(.012,.02,.5,6).translate(0,-.25,0),M(0x3a2414,{roughness:.6}),0,-.66,.02);
+function animWalk(h,ph,amt){if(h.anim){h.anim.loco(amt);return;}const s=Math.sin(ph)*amt;h.legL.rotation.x=s*.7;h.legR.rotation.x=-s*.7;h.armL.rotation.x=-s*.5;h.armR.rotation.x=s*.5;h.body.position.y=Math.abs(Math.cos(ph))*.05*amt;}
+function makeWand(armGroup,glowCol){const hand=armGroup.userData.hand;
+  if(hand){const d=hand.userData.dir,w=new THREE.Mesh(new THREE.CylinderGeometry(.012,.02,.5,6).translate(0,.25,0),M(0x3a2414,{roughness:.6}));
+    w.quaternion.setFromUnitVectors(V(0,1,0),d);w.position.copy(d).multiplyScalar(.06);w.castShadow=true;hand.add(w);
+    const tip=new THREE.Object3D();tip.position.set(0,.5,0);w.add(tip);
+    const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));gl.material.color.setRGB(...glowCol);gl.scale.setScalar(.35);tip.add(gl);
+    return {w,tip,gl};}
+  const w=addTo(armGroup,new THREE.CylinderGeometry(.012,.02,.5,6).translate(0,-.25,0),M(0x3a2414,{roughness:.6}),0,-.66,.02);
   const tip=new THREE.Object3D();tip.position.set(0,-.5,0);w.add(tip);
   const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));gl.material.color.setRGB(...glowCol);gl.scale.setScalar(.35);tip.add(gl);
   return {w,tip,gl};}
+function seatOn(h,s){if(h.anim){h.g.position.set(0,-(h.seatH-.1)*s,-(h.seatZ+.12)*s);h.anim.play('Sitting_Idle_Loop',0);h.body.rotation.x=0;}else h.g.position.set(0,-.8*s,-.2*s);}
 function makeRider(o){
   const s=o.scale||1;const g=new THREE.Group();g.rotation.order='YXZ';
   const stickMat=M(o.stick||0x5a2e14,{roughness:.45,metalness:.1});
   addTo(g,new THREE.CylinderGeometry(.045*s,.06*s,2.8*s,10).rotateX(Math.PI/2),stickMat,0,0,.35*s);
   addTo(g,new THREE.ConeGeometry(.32*s,1.25*s,14).rotateX(Math.PI/2),M(0xc09a55,{map:woodTex,roughness:1}),0,0,-1.4*s);
   addTo(g,new THREE.TorusGeometry(.07*s,.025*s,6,12),M(0xd4a840,{metalness:.9,roughness:.3}),0,0,-.75*s);
-  const h=makeHuman(o);g.add(h.g);h.g.position.set(0,-.8*s,-.2*s);
+  const h=makeHuman(o);g.add(h.g);seatOn(h,s);
   h.legL.rotation.set(-1.0,0,.18);h.legR.rotation.set(-1.0,0,-.18);
   h.armL.rotation.set(-1.15,0,.2);h.armR.rotation.set(-1.15,0,-.2);h.body.rotation.x=.18;
   return {g,h,stickMat};
@@ -799,22 +909,23 @@ const BROOMS=[
 let broom=BROOMS[1];
 const PS=1.15;
 const player={pos:V(0,0,0),yaw:0,pitch:0,roll:0,speed:0,boost:100,health:100,mode:'fly',vy:0,onGround:true,flipT:-1,trick:null,trickT:0,invis:false,cloak:100,camPitch:.15};
-const pr=makeRider({robe:0x16161c,skin:0xf0d0b4,hair:0x141010,hairStyle:'bushy',glasses:true,glassesCol:0x222222,scarf:0x8a1c2c,scarf2:0xd8a830,scale:PS,stick:broom.col});
+const pr=makeRider({noCloak:1,robe:0x16161c,skin:0xf0d0b4,hair:0x141010,hairStyle:'bushy',glasses:true,glassesCol:0x222222,scarf:0x8a1c2c,scarf2:0xd8a830,scale:PS,stick:broom.col});
 player.g=pr.g;player.h=pr.h;const stickMat=pr.stickMat;scene.add(player.g);
 player.wand=makeWand(pr.h.armR,[3,1.6,.6]);
 // marcheur : groupe au sol + pivot central pour les saltos
 player.walker=new THREE.Group();player.walker.rotation.order='YXZ';scene.add(player.walker);player.walker.visible=false;
 player.flip=new THREE.Group();player.flip.position.y=1.0*PS;player.walker.add(player.flip);
-function seatPose(h){h.legL.rotation.set(-1.0,0,.18);h.legR.rotation.set(-1.0,0,-.18);h.armL.rotation.set(-1.15,0,.2);h.armR.rotation.set(-1.15,0,-.2);h.body.rotation.x=.18;h.body.position.y=0;}
-function standPose(h){for(const l of[h.legL,h.legR,h.armL,h.armR])l.rotation.set(0,0,0);h.body.rotation.x=0;}
+function seatPose(h){if(h.anim){h.anim.play('Sitting_Idle_Loop',.2);h.body.rotation.x=0;return;}h.legL.rotation.set(-1.0,0,.18);h.legR.rotation.set(-1.0,0,-.18);h.armL.rotation.set(-1.15,0,.2);h.armR.rotation.set(-1.15,0,-.2);h.body.rotation.x=.18;h.body.position.y=0;}
+function standPose(h){if(h.anim){h.anim.play('Idle_Loop',.2);h.body.rotation.x=0;return;}for(const l of[h.legL,h.legR,h.armL,h.armR])l.rotation.set(0,0,0);h.body.rotation.x=0;}
 // --- la cape du héros : un vrai tissu animé (ondule au vent, se soulève avec la vitesse)
 const CAPE_W=.82,CAPE_L=1.38;
 const capeG=new THREE.PlaneGeometry(CAPE_W,CAPE_L,6,14);const capeRest=[];
 {const p=capeG.attributes.position;for(let i=0;i<p.count;i++)capeRest.push([p.getX(i),(CAPE_L/2-p.getY(i))/CAPE_L]);}
 const capeMat=M(0x111116,{side:THREE.DoubleSide,roughness:.92,map:grainTex});
-player.cape=new THREE.Mesh(capeG,capeMat);player.cape.position.set(0,1.6,-.19);player.cape.castShadow=true;pr.h.body.add(player.cape);
-addTo(pr.h.body,new THREE.TorusGeometry(.2,.045,6,16,Math.PI),M(0x8a1c2c,{roughness:.8}),0,1.62,-.02).rotation.set(Math.PI/2,0,Math.PI);
-addTo(pr.h.body,new THREE.SphereGeometry(.035,8,6),M(0xd8a830,{metalness:.9,roughness:.3}),0,1.6,.17);
+player.cape=new THREE.Mesh(capeG,capeMat);player.cape.castShadow=true;
+if(pr.h.real){player.cape.position.set(0,.2,-.13);pr.h.chest.add(player.cape);}else{player.cape.position.set(0,1.6,-.19);pr.h.body.add(player.cape);}
+if(!pr.h.real)addTo(pr.h.body,new THREE.TorusGeometry(.2,.045,6,16,Math.PI),M(0x8a1c2c,{roughness:.8}),0,1.62,-.02).rotation.set(Math.PI/2,0,Math.PI);
+if(!pr.h.real)addTo(pr.h.body,new THREE.SphereGeometry(.035,8,6),M(0xd8a830,{metalness:.9,roughness:.3}),0,1.6,.17);
 function updateCape(flow,t){const p=capeG.attributes.position;
   for(let i=0;i<p.count;i++){const[x0,tt]=capeRest[i];const L=CAPE_L*tt;
     const wave=Math.sin(t*(5+flow*9)-tt*6+x0*4)*(.06+.16*Math.min(flow,1))*tt;
@@ -830,7 +941,7 @@ let invisApplied=false;
 function applyInvis(alpha){const on=alpha<1;
   for(const m of playerMats){if(m.transparent!==on){m.transparent=on;m.needsUpdate=true;}m.opacity=alpha;m.depthWrite=!on;}
   if(on!==invisApplied){invisApplied=on;for(const o of playerMeshes)o.castShadow=!on;}}
-function mountBroom(){const h=pr.h;pr.g.add(h.g);h.g.position.set(0,-.8*PS,-.2*PS);h.g.rotation.set(0,0,0);seatPose(h);player.flip.rotation.set(0,0,0);
+function mountBroom(){const h=pr.h;pr.g.add(h.g);seatOn(h,PS);h.g.rotation.set(0,0,0);seatPose(h);player.flip.rotation.set(0,0,0);
   player.mode='fly';player.walker.visible=false;player.pos.copy(pr.g.position);player.pos.y+=.6;player.pitch=.25;player.speed=6;player.roll=0;player.trick=null;}
 function dismount(){const h=pr.h;player.flip.add(h.g);h.g.position.set(0,-1.0*PS,0);h.g.rotation.set(0,0,0);standPose(h);
   player.mode='walk';player.walker.visible=true;player.vy=0;player.speed=0;player.trick=null;
@@ -860,12 +971,12 @@ function addNPC(name,o,zone,speed=1.3,title=''){const h=makeHuman(o);scene.add(h
   const e={name,title,h,zone,speed,tgt:null,wait:rnd()*3,ph:rnd()*6,greetCd:0,waving:0};npcs.push(e);return e;}
 const ZC={x:0,z:-122,r:18},ZG={x:0,z:-45,r:32},ZW={x:-300,z:130,r:40},ZH={x:232,z:72,r:16};
 addNPC('Professeur Albérik',{robe:0x3a2870,trim:0xd0a840,skin:0xeac8a8,hair:0xe8e8ec,hairStyle:'long',beard:'long',beardCol:0xf0f0f4,hat:0x3a2870,glasses:true,scale:1.08},ZC,.9);
-addNPC('Professeure Orla',{robe:0x1c4a2a,skin:0xe8c8a8,hair:0x3a3a3a,hairStyle:'short',hat:0x153a20,glasses:true},ZC,1.1);
+addNPC('Professeure Orla',{f:1,robe:0x1c4a2a,skin:0xe8c8a8,hair:0x3a3a3a,hairStyle:'short',hat:0x153a20,glasses:true},ZC,1.1);
 addNPC('Ronan',{robe:0x15151c,skin:0xf2d0b4,hair:0xc4501a,hairStyle:'short',scarf:0x8a1c2c,scarf2:0xd8a830,scale:1.02},ZG,1.6);
-addNPC('Héloïse',{robe:0x15151c,skin:0xf0cfb0,hair:0x6a3e1e,hairStyle:'bushy',scarf:0x8a1c2c,scarf2:0xd8a830,scale:.96},ZG,1.5);
-addNPC('Bram le garde-chasse',{robe:0x4a3520,pants:0x3a2a1a,skin:0xd8a888,hair:0x1a1410,hairStyle:'bushy',beard:'short',beardCol:0x1a1410,scale:1.65},ZH,1.2);
+addNPC('Héloïse',{f:1,robe:0x15151c,skin:0xf0cfb0,hair:0x6a3e1e,hairStyle:'bushy',scarf:0x8a1c2c,scarf2:0xd8a830,scale:.96},ZG,1.5);
+addNPC('Bram le garde-chasse',{outfit:'Ranger',robe:0x4a3520,pants:0x3a2a1a,skin:0xd8a888,hair:0x1a1410,hairStyle:'bushy',beard:'short',beardCol:0x1a1410,scale:1.65},ZH,1.2);
 const studentCols=[[0x1b6a34,0xb8b8b8],[0x1f3f80,0xa08040],[0xc89418,0x1a1a1a],[0x8a1c2c,0xd8a830]];
-for(let i=0;i<6;i++){const sc=studentCols[i%4];addNPC('Élève',{robe:0x15151c,skin:[0xf2d0b4,0xc89070,0x8a5a3a,0xeac0a0][i%4],hair:[0x2a1a10,0xd8b060,0x111111,0x7a4a20][(i+1)%4],hairStyle:i%3===0?'long':'short',scarf:sc[0],scarf2:sc[1],scale:.9+rnd()*.12},i<3?ZW:ZG,1.3+rnd()*.5);}
+for(let i=0;i<6;i++){const sc=studentCols[i%4];addNPC('Élève',{f:i%2,robe:0x15151c,skin:[0xf2d0b4,0xc89070,0x8a5a3a,0xeac0a0][i%4],hair:[0x2a1a10,0xd8b060,0x111111,0x7a4a20][(i+1)%4],hairStyle:i%3===0?'long':'short',scarf:sc[0],scarf2:sc[1],scale:.9+rnd()*.12},i<3?ZW:ZG,1.3+rnd()*.5);}
 
 // --- Volants amis sur balai
 const flyers=[];
@@ -873,11 +984,11 @@ function addFlyer(name,o,pts,speed,trail){const r=makeRider(o);scene.add(r.g);co
   const curve=new THREE.CatmullRomCurve3(pts.map(p=>V(p[0],Math.max(p[1],terrainH(p[0],p[2])+18),p[2])),true,'centripetal');
   flyers.push({name,r,L,curve,len:curve.getLength(),u:rnd(),speed,trail:new THREE.Color(trail),pos:r.g.position,dir:V(0,0,1),yaw:0,roll:0,trailT:0});}
 const ell=(cx,cz,rx,rz,n,y0,y1,ph=0)=>Array.from({length:n},(_,i)=>{const a=i/n*Math.PI*2+ph;return [cx+Math.cos(a)*rx,lerp(y0,y1,.5+.5*Math.sin(a*2)),cz+Math.sin(a)*rz];});
-addFlyer('Maëlle',{robe:0x8a1c22,hair:0xe8c070,hairStyle:'long',skin:0xf2d0b4,stick:0x6a3a1a},ell(STADIUM.x,STADIUM.z,100,58,10,26,42),26,0xff6040);
+addFlyer('Maëlle',{f:1,robe:0x8a1c22,hair:0xe8c070,hairStyle:'long',skin:0xf2d0b4,stick:0x6a3a1a},ell(STADIUM.x,STADIUM.z,100,58,10,26,42),26,0xff6040);
 addFlyer('Théo',{robe:0x1b5a30,hair:0x2a1a10,skin:0xc89070,stick:0x4a2a12},ell(0,0,690,690,14,105,140,.4),36,0x40ff80);
 addFlyer('Victor',{robe:0x1f3f7a,hair:0xd8b060,skin:0xf0cfb0,stick:0x3a2010},ell(CASTLE.x,CASTLE.z,180,175,12,112,138,1),30,0x5090ff);
-addFlyer('Lina',{robe:0xb08818,hair:0x111111,hairStyle:'long',skin:0x8a5a3a,stick:0x5a3018},ell(LAKE.x,LAKE.z,300,190,12,22,40,2),24,0xffd040);
-addFlyer('Zoé',{robe:0x8a1c22,hair:0x7a4a20,hairStyle:'bushy',skin:0xeac0a0,stick:0x6a3a1a},[[300,90,-120],[620,105,-200],[820,120,180],[650,95,560],[330,70,460],[160,75,200]],28,0xff70c0);
+addFlyer('Lina',{f:1,robe:0xb08818,hair:0x111111,hairStyle:'long',skin:0x8a5a3a,stick:0x5a3018},ell(LAKE.x,LAKE.z,300,190,12,22,40,2),24,0xffd040);
+addFlyer('Zoé',{f:1,robe:0x8a1c22,hair:0x7a4a20,hairStyle:'bushy',skin:0xeac0a0,stick:0x6a3a1a},[[300,90,-120],[620,105,-200],[820,120,180],[650,95,560],[330,70,460],[160,75,200]],28,0xff70c0);
 
 // --- Créatures maléfiques
 const enemies=[];
@@ -1062,7 +1173,7 @@ function drawMap(){
 
 // ================== Combat ==================
 const fwd=V(0,0,0),tmp=V(0,0,0),tmp2=V(0,0,0),camPos=V(0,60,560),camLook=V(0,40,400),camDir=V();
-function cast(){if(castCd>0||!running||paused)return;castCd=.28;castAnim=.3;
+function cast(){if(castCd>0||!running||paused)return;castCd=.28;castAnim=.3;if(player.h.anim&&player.h.anim.cast<.5)player.h.anim.castNow();
   const o=player.wand.tip.getWorldPosition(V());const dir=locked?locked.center().sub(o).normalize():(player.mode==='walk'?camera.getWorldDirection(V()):fwd.clone());
   spawnSpell(o,dir.multiplyScalar(170).addScaledVector(fwd,player.speed*.5),true,locked);burst(o,0xffa040,6,6,.8,3);sweep(900,2400,.18,'triangle',.09);}
 function hurt(n,col="rgba(255,40,30,.35)",silent=false){if(invuln>0||!running)return;player.health-=n;lastHurtT=elapsed;
@@ -1129,18 +1240,19 @@ function updateEnemies(dt,active){
       if(e.kind==='spectre'){const pa=e.parts;pa.robe.rotation.y=Math.sin(e.t*2)*.15;pa.robe.scale.x=1+Math.sin(e.t*3)*.05;pa.arms.forEach((a,i)=>a.rotation.x=Math.sin(e.t*2.5+i)*.2-(chase?.3:0));
         if(Math.random()<.3)spawn(smokePool,V(G.x,G.y-4,G.z),0x0a0a10,2.5,1.6,V(0,-1,0),1.5,.35);
         if(chase&&d<5.5){hurt(28*dt,'',true);chillV=1;if(hurtSnd<=0){hurtSnd=.6;sweep(500,180,.5,'sine',.08);}}}
-      else{e.fireT-=dt;if(chase&&d<150&&e.fireT<=0){e.fireT=2.2+Math.random()*1.4;const o=e.parts.wand.tip.getWorldPosition(V());
+      else{e.fireT-=dt;if(chase&&d<150&&e.fireT<=0){e.fireT=2.2+Math.random()*1.4;if(e.parts.h&&e.parts.h.anim)e.parts.h.anim.castNow();const o=e.parts.wand.tip.getWorldPosition(V());
           const lead=P.clone().addScaledVector(fwd,player.speed*d/80);spawnSpell(o,lead.sub(o).normalize().multiplyScalar(80),false,null);sweep(700,200,.3,'sawtooth',.06);}}
     }
   }
 }
 
+const _hv=new THREE.Vector3();
 // ================== Mondes animés (habitants, volants) ==================
 function updateWorld(dt,active){
   const P=player.pos;
   for(const n of npcs){const h=n.h;n.greetCd-=dt;
     const d=active?Math.hypot(P.x-h.g.position.x,P.z-h.g.position.z):999;const close=d<20&&P.y-h.g.position.y<14;
-    if(close){h.g.rotation.y+=angDiff(h.g.rotation.y,Math.atan2(P.x-h.g.position.x,P.z-h.g.position.z))*Math.min(1,dt*4);animWalk(h,0,0);
+    if(close){h.g.rotation.y+=angDiff(h.g.rotation.y,Math.atan2(P.x-h.g.position.x,P.z-h.g.position.z))*Math.min(1,dt*4);if(h.anim)h.anim.play('Idle_Talking_Loop');else animWalk(h,0,0);
       h.armR.rotation.x=-2.7;h.armR.rotation.z=-.3+Math.sin(elapsed*9)*.35;
       if(n.greetCd<=0){n.greetCd=25;msg(`👋 ${n.name} vous fait signe !`,1.6);score+=10;chime([660,880],.35,'sine',.12);}}
     else{h.armR.rotation.z=0;const mv=wanderStep(n,dt,h.g,n.speed);n.ph+=dt*n.speed*4.2*mv;animWalk(h,n.ph,mv);}
@@ -1153,6 +1265,8 @@ function updateWorld(dt,active){
   updateEnemies(dt,active&&!player.invis);updateSpells(dt);
   windU.value=elapsed;grade.uniforms.time.value=elapsed%7;
   for(const t of ezTrees)t.update(elapsed);
+  for(const h of humans){if(!h.g.parent)continue;const wp=h.g.getWorldPosition(_hv);const d2=wp.distanceToSquared(camera.position);h._acc=(h._acc||0)+dt;
+    if(d2<220*220||(d2<600*600&&h._acc>.12)){h.anim.update(h._acc);h._acc=0;}}
   const cp=running?player.pos:camera.position;treeSet.update(cp.x,cp.z);rockSet.update(cp.x,cp.z);fernSet.update(cp.x,cp.z);
   // décor
   trainT+=dt*16;const step=1/VIA.R;
@@ -1205,9 +1319,9 @@ function updateWalk(dt){
   // pose et animation
   const spd=Math.abs(player.speed);player.walkPh=(player.walkPh||0)+dt*spd*(run?1.25:1.8);
   if(player.flipT>=0){player.flipT+=dt;const k=Math.min(1,player.flipT/.82);const e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;player.flip.rotation.x=e*Math.PI*2;
-    h.legL.rotation.x=h.legR.rotation.x=-1.6*Math.sin(k*Math.PI);h.armL.rotation.x=h.armR.rotation.x=-1.2*Math.sin(k*Math.PI);
+    if(h.anim)h.anim.play('Jump_Loop',.12);h.legL.rotation.x=h.legR.rotation.x=-1.6*Math.sin(k*Math.PI);h.armL.rotation.x=h.armR.rotation.x=-1.2*Math.sin(k*Math.PI);
     if(k>=1||(player.onGround&&player.flipT>.25)){player.flipT=-1;player.flip.rotation.x=0;if(k>=.95){score+=15;msg('🤸 Saut périlleux ! +15',1);burst(P.clone().add(V(0,1,0)),0xffe08a,14,6,.6,2);}else msg('Aïe, salto raté !',1);}}
-  else if(!player.onGround){h.legL.rotation.x=-.5;h.legR.rotation.x=.25;h.armL.rotation.x=-.9;h.armR.rotation.x=-.9;h.armL.rotation.z=.4;h.armR.rotation.z=-.4;}
+  else if(!player.onGround){if(h.anim)h.anim.play('Jump_Loop',.15);h.legL.rotation.x=-.5;h.legR.rotation.x=.25;h.armL.rotation.x=-.9;h.armR.rotation.x=-.9;h.armL.rotation.z=.4;h.armR.rotation.z=-.4;}
   else{h.armL.rotation.z=h.armR.rotation.z=0;animWalk(h,player.walkPh,clamp(spd/3.6,0,run?1.35:1));h.body.rotation.x=run&&spd>5?.15:0;}
   if(castAnim>0){h.armR.rotation.x=-1.65;h.armR.rotation.z=0;}
   player.walker.position.copy(P);player.walker.rotation.y=player.yaw;player.walker.visible=camMode!==2;
