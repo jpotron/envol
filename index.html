@@ -76,7 +76,10 @@
   body.mobile button.go{font-size:19px;padding:8px 28px;margin-top:6px;position:sticky;bottom:2px;box-shadow:0 0 16px 6px rgba(25,16,10,.95)}
   @media (orientation:portrait){body.mobile #rotate{display:flex}}
 </style>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/","ez-tree":"https://unpkg.com/@dgreenheck/ez-tree@1.1.0/build/ez-tree.es.js"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/three/build/three.module.js","three/addons/":"./lib/three/examples/jsm/","ez-tree":"./lib/ez-tree/build/ez-tree.es.js"}}</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone-192.png">
+<link rel="apple-touch-icon" href="icones/icone-192.png">
 </head>
 <body>
 <div id="flash"></div><div id="chill"></div><div id="cross"></div>
@@ -2100,6 +2103,10 @@ function loop(){
   if(sc.right!==ext){sc.left=sc.bottom=-ext;sc.right=sc.top=ext;sc.updateProjectionMatrix();}
   if(quality)composer.render();else renderer.render(scene,camera);
 }
+// application installable : cache hors ligne (seulement servi en http/https)
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e));
+  // 1re visite : la page n'est pas encore sous le contrôle du service worker → on lui confie la liste des fichiers déjà chargés pour le jeu hors ligne
+  setTimeout(()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage({cache:performance.getEntriesByType('resource').map(e=>e.name).filter(u=>u.startsWith(location.origin))})),8000);}
 if(MOBILE){document.body.classList.add('mobile');touchUI.style.display='block';setQuality(0);}
 player.g.visible=false;arrow.visible=false;
 window.__envol={TC,MOBILE,setQuality,scene,camera,renderer,composer,bloom,player,enemies,flyers,npcs,sea:{sets:seaSets,fishMesh,enterSea,leaveSea,seaFloorH,seaDepth,pearls,landmarks,abyss,schools,get inSea(){return inSea;}},step:(dt,n)=>{for(let i=0;i<n;i++)update(dt);},dbg:()=>({locked:locked&&locked.name,castCd,running,paused,spells:spells.filter(s=>s.alive).length})};
