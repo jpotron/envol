@@ -132,7 +132,6 @@
   <div class="carou"><button id="pPrev" aria-label="Personnage précédent">‹</button>
     <div><canvas id="pView" width="440" height="520"></canvas><div class="lab" id="pLab"></div><div class="dots" id="pDots"></div></div>
     <button id="pNext" aria-label="Personnage suivant">›</button></div>
-  <div class="credits" style="font-size:11px;opacity:.6;margin-top:4px">Personnages Théo et Balthazar : « teen-boy » par theskipper et « Balthazar » par Jungle Jim (Sketchfab, CC-BY 4.0)</div>
   <div class="keys">
     <span><kbd>Z</kbd> <kbd>S</kbd></span><span>accélérer / ralentir</span>
     <span><kbd>E</kbd> / clic</span><span>lancer un sort (visée auto)</span>
@@ -771,13 +770,11 @@ try{
     charSrc['head'+sx]=parts;}
   charsOK=true;
 }catch(e){console.warn('Personnages réalistes indisponibles',e);}
-// personnages jouables complets (Blender : MPFB / Sketchfab CC-BY, animations UAL déjà transférées dans chaque .glb)
+// personnages jouables complets (Blender : MPFB, animations UAL déjà transférées dans chaque .glb)
 const PERSOS=[
   {id:'classique',name:'Élève',desc:'Robe noire et écharpe rouge et or'},
-  {id:'harry',name:'Harry Potron',desc:'Élève de 1re année',file:'mpfb/harry.glb',h:1.62},
+  {id:'harry',name:'Harry',desc:'Élève de 1re année',file:'mpfb/harry.glb',h:1.62},
   {id:'alberik',name:'Pr Albérik',desc:'Le vieux directeur',file:'mpfb/alberik.glb',h:1.8},
-  {id:'theo',name:'Théo',desc:'Élève en tenue de week-end',file:'sketchfab/teen.glb',h:1.72},
-  {id:'balthazar',name:'Balthazar',desc:'Le gardien bagarreur',file:'sketchfab/balthazar.glb',h:1.9},
 ];
 // modèles chargés une seule fois (partagés entre le jeu et l'aperçu du menu)
 const glbCache={};const loadGlb=file=>glbCache[file]||(glbCache[file]=gltfLoader.loadAsync(CH+file).catch(e=>{delete glbCache[file];throw e;}));
