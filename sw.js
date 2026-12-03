@@ -2,7 +2,7 @@
 // - la page (index.html) : réseau d'abord, pour recevoir les mises à jour ; la copie en cache sert hors ligne
 // - bibliothèques, textures, modèles, ciels : cache d'abord (gros fichiers qui ne changent pas)
 // Changer VERSION quand les ressources (assets/, lib/) changent, pour vider l'ancien cache.
-const VERSION='envol-v1';
+const VERSION='envol-v2';
 const CORE=['./','index.html','manifest.webmanifest','icones/icone-192.png','icones/icone-512.png',
   'lib/three/build/three.module.js','lib/ez-tree/build/ez-tree.es.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
