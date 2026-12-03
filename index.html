@@ -128,7 +128,7 @@
   <div class="sub">Survolez le château, le lac, le stade, la forêt et le grand viaduc</div>
   <div>Choisissez votre balai :</div>
   <div class="brooms" id="brooms"></div>
-  <div>Choisissez votre personnage :</div>
+  <div>Choisissez votre personnage <small style="opacity:.7">(modifiable en cours de partie : pause)</small> :</div>
   <div class="carou"><button id="pPrev" aria-label="Personnage précédent">‹</button>
     <div><canvas id="pView" width="440" height="520"></canvas><div class="lab" id="pLab"></div><div class="dots" id="pDots"></div></div>
     <button id="pNext" aria-label="Personnage suivant">›</button></div>
@@ -779,14 +779,17 @@ const PERSOS=[
   {id:'theo',name:'Théo',desc:'Élève en tenue de week-end',file:'sketchfab/teen.glb',h:1.72},
   {id:'balthazar',name:'Balthazar',desc:'Le gardien bagarreur',file:'sketchfab/balthazar.glb',h:1.9},
 ];
-let perso=PERSOS.find(p=>p.id===localStorage.getItem('envol_perso'))||PERSOS[0];
-if(perso.file&&charsOK){try{
-  const gl=await gltfLoader.loadAsync(CH+perso.file);const clips={};
+// modèles chargés une seule fois (partagés entre le jeu et l'aperçu du menu)
+const glbCache={};const loadGlb=file=>glbCache[file]||(glbCache[file]=gltfLoader.loadAsync(CH+file).catch(e=>{delete glbCache[file];throw e;}));
+const persoSrc={};
+async function loadPersoSrc(p){if(!p.file||!charsOK)return null;if(persoSrc[p.id])return persoSrc[p.id];
+  const gl=await loadGlb(p.file);const clips={};
   for(const c of gl.animations){c.tracks=c.tracks.filter(t=>t.name.endsWith('.quaternion')||/^pelvis\.position$/i.test(t.name));clips[c.name.replace(/\.\d+$/,'')]=c;}
   const armR=/(clavicle|upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)\w*_r\.quaternion$/i;
   clips.CastArm=new THREE.AnimationClip('CastArm',-1,clips.Spell_Simple_Shoot.tracks.filter(t=>armR.test(t.name)));
-  charSrc.perso={gltf:gl,clips,h:perso.h};
-}catch(e){console.warn('personnage choisi indisponible',e);perso=PERSOS[0];}}else if(perso.file)perso=PERSOS[0];
+  return persoSrc[p.id]={gltf:gl,clips,h:p.h};}
+let perso=PERSOS.find(p=>p.id===localStorage.getItem('envol_perso'))||PERSOS[0];
+if(perso.file){try{charSrc.perso=await loadPersoSrc(perso);}catch(e){console.warn('personnage choisi indisponible',e);}if(!charSrc.perso)perso=PERSOS[0];}
 const SKIN_REF=new THREE.Color(0xe8c3a0);
 // longue cape de sorcier (fixe), des épaules aux mollets
 const cloakGeos={};
@@ -1020,7 +1023,8 @@ const BROOMS=[
 let broom=BROOMS[1];
 const PS=1.15;
 const player={pos:V(0,0,0),yaw:0,pitch:0,roll:0,speed:0,boost:100,health:100,mode:'fly',vy:0,onGround:true,flipT:-1,trick:null,trickT:0,invis:false,cloak:100,camPitch:.15};
-const pr=makeRider({perso:perso.file?1:0,noCloak:1,robe:0x16161c,skin:0xf0d0b4,hair:0x141010,hairStyle:'bushy',glasses:true,glassesCol:0x222222,scarf:0x8a1c2c,scarf2:0xd8a830,scale:PS,stick:broom.col});
+const HERO={noCloak:1,robe:0x16161c,skin:0xf0d0b4,hair:0x141010,hairStyle:'bushy',glasses:true,glassesCol:0x222222,scarf:0x8a1c2c,scarf2:0xd8a830,scale:PS};
+const pr=makeRider({...HERO,perso:perso.file?1:0,stick:broom.col});
 player.g=pr.g;player.h=pr.h;const stickMat=pr.stickMat;scene.add(player.g);
 player.wand=makeWand(pr.h.armR,[3,1.6,.6]);
 // marcheur : groupe au sol + pivot central pour les saltos
@@ -1034,9 +1038,11 @@ const capeG=new THREE.PlaneGeometry(CAPE_W,CAPE_L,6,14);const capeRest=[];
 {const p=capeG.attributes.position;for(let i=0;i<p.count;i++)capeRest.push([p.getX(i),(CAPE_L/2-p.getY(i))/CAPE_L]);}
 const capeMat=M(0x111116,{side:THREE.DoubleSide,roughness:.92,map:grainTex});
 player.cape=new THREE.Mesh(capeG,capeMat);player.cape.castShadow=true;
-if(pr.h.real){player.cape.position.set(0,.2,-.13);pr.h.chest.add(player.cape);}else{player.cape.position.set(0,1.6,-.19);pr.h.body.add(player.cape);}
-if(!pr.h.real)addTo(pr.h.body,new THREE.TorusGeometry(.2,.045,6,16,Math.PI),M(0x8a1c2c,{roughness:.8}),0,1.62,-.02).rotation.set(Math.PI/2,0,Math.PI);
-if(!pr.h.real)addTo(pr.h.body,new THREE.SphereGeometry(.035,8,6),M(0xd8a830,{metalness:.9,roughness:.3}),0,1.6,.17);
+function dressHero(h){if(h.real){player.cape.position.set(0,.2,-.13);h.chest.add(player.cape);return;}
+  player.cape.position.set(0,1.6,-.19);h.body.add(player.cape);
+  addTo(h.body,new THREE.TorusGeometry(.2,.045,6,16,Math.PI),M(0x8a1c2c,{roughness:.8}),0,1.62,-.02).rotation.set(Math.PI/2,0,Math.PI);
+  addTo(h.body,new THREE.SphereGeometry(.035,8,6),M(0xd8a830,{metalness:.9,roughness:.3}),0,1.6,.17);}
+dressHero(pr.h);
 function updateCape(flow,t){const p=capeG.attributes.position;
   for(let i=0;i<p.count;i++){const[x0,tt]=capeRest[i];const L=CAPE_L*tt;
     const wave=Math.sin(t*(5+flow*9)-tt*6+x0*4)*(.06+.16*Math.min(flow,1))*tt;
@@ -1052,6 +1058,16 @@ let invisApplied=false;
 function applyInvis(alpha){const on=alpha<1;
   for(const m of playerMats){if(m.transparent!==on){m.transparent=on;m.needsUpdate=true;}m.opacity=alpha;m.depthWrite=!on;}
   if(on!==invisApplied){invisApplied=on;for(const o of playerMeshes)o.castShadow=!on;}}
+async function setPerso(p){if(p===perso)return true;
+  let src=null;if(p.file){try{src=await loadPersoSrc(p);}catch(e){console.warn('personnage',e);}if(!src)return false;}
+  const old=pr.h,parent=old.g.parent||pr.g,walking=parent===player.flip;
+  charSrc.perso=src;const h=makeHuman({...HERO,perso:src?1:0});
+  const i=humans.indexOf(old);if(i>=0)humans.splice(i,1);parent.remove(old.g);parent.add(h.g);
+  if(walking){h.g.position.set(0,-1.0*PS,0);h.g.rotation.set(0,0,0);standPose(h);}else{seatOn(h,PS);h.g.rotation.set(0,0,0);seatPose(h);}
+  pr.h=player.h=h;player.wand=makeWand(h.armR,[3,1.6,.6]);dressHero(h);
+  old.g.traverse(o=>{if(o.isSkinnedMesh)o.material.dispose?.();});
+  collectPlayer();invisApplied=false;
+  perso=p;localStorage.setItem('envol_perso',p.id);return true;}
 function mountBroom(){const h=pr.h;pr.g.add(h.g);seatOn(h,PS);h.g.rotation.set(0,0,0);seatPose(h);player.flip.rotation.set(0,0,0);
   player.mode='fly';player.walker.visible=false;player.pos.copy(pr.g.position);player.pos.y+=.6;player.pitch=.25;player.speed=6;player.roll=0;player.trick=null;}
 function dismount(){const h=pr.h;player.flip.add(h.g);h.g.position.set(0,-1.0*PS,0);h.g.rotation.set(0,0,0);standPose(h);
@@ -1726,7 +1742,7 @@ function togglePause(){paused=!paused;$('menu').style.display=paused?'flex':'non
   async function pLoad(p){if(pv.cache[p.id])return pv.cache[p.id];let obj,mixer=null;
     if(!p.file){const h=makeHuman({noCloak:1,robe:0x16161c,skin:0xf0d0b4,hair:0x141010,hairStyle:'bushy',glasses:true,glassesCol:0x222222,scarf:0x8a1c2c,scarf2:0xd8a830});
       humans.splice(humans.indexOf(h),1);obj=h.g;mixer=h.anim?h.anim.mixer:null;if(h.anim)h.anim.play('Idle_Loop',0);}
-    else{const gl=await gltfLoader.loadAsync(CH+p.file);obj=new THREE.Group();const r=gl.scene;obj.add(r);
+    else{const gl=await loadGlb(p.file);obj=new THREE.Group();const r=SkeletonUtils.clone(gl.scene);obj.add(r);
       const bx=new THREE.Box3().setFromObject(r),hgt=bx.max.y-bx.min.y;r.scale.setScalar(p.h/hgt);r.position.y=-bx.min.y*p.h/hgt;
       r.traverse(m=>{if(m.isSkinnedMesh)m.frustumCulled=false;});
       const idle=gl.animations.find(a=>a.name.startsWith('Idle_Loop'));if(idle){mixer=new THREE.AnimationMixer(r);mixer.clipAction(idle).play();}}
@@ -1741,11 +1757,12 @@ function togglePause(){paused=!paused;$('menu').style.display=paused?'flex':'non
   let pLast=performance.now();
   (function pLoop(now){requestAnimationFrame(pLoop);if($('menu').style.display==='none')return;
     const dt=Math.min(.05,(now-pLast)/1000);pLast=now;pTurn.rotation.y+=dt*.6;pv.mixer?.update(dt);pR.render(pS,pC);})(pLast);
-  // le personnage choisi s'applique au départ (rechargement de la page puis départ automatique)
-  const goNow=()=>$('go').click();
-  if(sessionStorage.getItem('envol_go')){sessionStorage.removeItem('envol_go');setTimeout(goNow,300);}
-  $('go').addEventListener('click',e=>{const p=PERSOS[pv.i];if(p!==perso){e.stopImmediatePropagation();
-    localStorage.setItem('envol_perso',p.id);sessionStorage.setItem('envol_go','1');location.reload();}},{capture:true});
+  // le personnage choisi s'applique au départ ou à la reprise, à chaud (la partie continue)
+  $('go').addEventListener('click',async e=>{const p=PERSOS[pv.i];if(p===perso)return;e.stopImmediatePropagation();
+    const go=$('go'),txt=go.textContent;if(go.disabled)return;go.disabled=true;go.textContent='Chargement…';
+    const ok=await setPerso(p);go.disabled=false;go.textContent=txt;
+    if(!ok){msg('Personnage indisponible',1.6);pv.i=PERSOS.indexOf(perso);pShow();}else if(running)msg('✨ Vous incarnez maintenant '+p.name,2);
+    go.click();},{capture:true});
   $('go').onclick=()=>{initAudio();actx.resume?.();
     if(!running){running=true;resetPlayer();resetCourse();msg(`En selle sur le ${broom.name} !`,2.5);}
     else{paused=false;}
