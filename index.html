@@ -29,6 +29,12 @@
   .brooms{display:flex;gap:14px;justify-content:center;margin:12px 0}
   .broom{cursor:pointer;flex:1;padding:10px;border:2px solid rgba(201,163,91,.4);border-radius:12px;background:rgba(255,255,255,.04);transition:.2s}
   .broom:hover{background:rgba(255,215,122,.1)}
+  .carou{display:flex;align-items:center;justify-content:center;gap:10px;margin:6px 0}
+  .carou button{font-size:26px;width:44px;height:44px;border-radius:50%;border:2px solid rgba(201,163,91,.6);background:rgba(255,255,255,.06);color:#ffd77a;cursor:pointer}
+  .carou canvas{width:220px;height:260px;border-radius:12px;background:radial-gradient(#3a3550,#14121c);border:2px solid rgba(201,163,91,.4)}
+  .carou .lab{text-align:center;margin-top:4px}
+  .carou .dots{text-align:center;letter-spacing:4px;color:rgba(255,215,122,.4)} .carou .dots b{color:#ffd77a}
+  body.mobile .carou canvas{width:150px;height:180px}
   .broom.sel{border-color:#ffd77a;background:rgba(255,215,122,.16);box-shadow:0 0 14px rgba(255,215,122,.35)}
   .broom b{color:#ffd77a;font-size:18px}
   .broom small{display:block;opacity:.75;margin:4px 0 8px}
@@ -123,7 +129,9 @@
   <div>Choisissez votre balai :</div>
   <div class="brooms" id="brooms"></div>
   <div>Choisissez votre personnage :</div>
-  <div class="brooms" id="persos"></div>
+  <div class="carou"><button id="pPrev" aria-label="Personnage précédent">‹</button>
+    <div><canvas id="pView" width="440" height="520"></canvas><div class="lab" id="pLab"></div><div class="dots" id="pDots"></div></div>
+    <button id="pNext" aria-label="Personnage suivant">›</button></div>
   <div class="credits" style="font-size:11px;opacity:.6;margin-top:4px">Personnages Théo et Balthazar : « teen-boy » par theskipper et « Balthazar » par Jungle Jim (Sketchfab, CC-BY 4.0)</div>
   <div class="keys">
     <span><kbd>Z</kbd> <kbd>S</kbd></span><span>accélérer / ralentir</span>
@@ -1709,12 +1717,35 @@ function togglePause(){paused=!paused;$('menu').style.display=paused?'flex':'non
     const bar=(lab,v)=>`<div class="stat">${lab}<div class="bar"><div style="width:${v}%"></div></div></div>`;
     d.innerHTML=`<b>${b.name}</b><small>${b.desc}</small>${bar('Vitesse',b.max/60*100)}${bar('Accélération',b.acc/19*100)}${bar('Maniabilité',b.turn/1.85*100)}`;
     d.onclick=()=>{broom=b;[...box.children].forEach(c=>c.classList.remove('sel'));d.classList.add('sel');};box.appendChild(d);});
-  const pbox=$('persos');
-  PERSOS.forEach(p=>{const d=document.createElement('div');d.className='broom'+(p===perso?' sel':'');
-    d.innerHTML=`<b>${p.name}</b><small>${p.desc}</small>`;
-    d.onclick=()=>{if(p===perso)return;localStorage.setItem('envol_perso',p.id);
-      if(running){msg('Le changement de personnage relance la partie…',1.5);}
-      setTimeout(()=>location.reload(),running?600:0);};pbox.appendChild(d);});
+  // carrousel des personnages : aperçu 3D qui tourne sur lui-même (animation de repos)
+  const pv={i:PERSOS.indexOf(perso),cache:{},cur:null,mixer:null,t:0};
+  const pR=new THREE.WebGLRenderer({canvas:$('pView'),antialias:true,alpha:true});pR.outputColorSpace=THREE.SRGBColorSpace;
+  const pS=new THREE.Scene(),pC=new THREE.PerspectiveCamera(30,440/520,.1,50);pC.position.set(0,1.0,4.1);pC.lookAt(0,.92,0);
+  pS.add(new THREE.HemisphereLight(0xfff4e0,0x303040,1.6));const pL=new THREE.DirectionalLight(0xffffff,2.2);pL.position.set(2,4,3);pS.add(pL);
+  const pTurn=new THREE.Group();pS.add(pTurn);
+  async function pLoad(p){if(pv.cache[p.id])return pv.cache[p.id];let obj,mixer=null;
+    if(!p.file){const h=makeHuman({noCloak:1,robe:0x16161c,skin:0xf0d0b4,hair:0x141010,hairStyle:'bushy',glasses:true,glassesCol:0x222222,scarf:0x8a1c2c,scarf2:0xd8a830});
+      humans.splice(humans.indexOf(h),1);obj=h.g;mixer=h.anim?h.anim.mixer:null;if(h.anim)h.anim.play('Idle_Loop',0);}
+    else{const gl=await gltfLoader.loadAsync(CH+p.file);obj=new THREE.Group();const r=gl.scene;obj.add(r);
+      const bx=new THREE.Box3().setFromObject(r),hgt=bx.max.y-bx.min.y;r.scale.setScalar(p.h/hgt);r.position.y=-bx.min.y*p.h/hgt;
+      r.traverse(m=>{if(m.isSkinnedMesh)m.frustumCulled=false;});
+      const idle=gl.animations.find(a=>a.name.startsWith('Idle_Loop'));if(idle){mixer=new THREE.AnimationMixer(r);mixer.clipAction(idle).play();}}
+    return pv.cache[p.id]={obj,mixer};}
+  async function pShow(){const p=PERSOS[pv.i];$('pLab').innerHTML=`<b>${p.name}</b><br><small>${p.desc}</small>`;
+    $('pDots').innerHTML=PERSOS.map((_,k)=>k===pv.i?'<b>●</b>':'●').join('');
+    const want=pv.i;const e=await pLoad(p);if(want!==pv.i)return;
+    pTurn.clear();pTurn.add(e.obj);pv.mixer=e.mixer;}
+  const pStep=d=>{pv.i=(pv.i+d+PERSOS.length)%PERSOS.length;pShow();};
+  $('pPrev').onclick=()=>pStep(-1);$('pNext').onclick=()=>pStep(1);
+  pShow();
+  let pLast=performance.now();
+  (function pLoop(now){requestAnimationFrame(pLoop);if($('menu').style.display==='none')return;
+    const dt=Math.min(.05,(now-pLast)/1000);pLast=now;pTurn.rotation.y+=dt*.6;pv.mixer?.update(dt);pR.render(pS,pC);})(pLast);
+  // le personnage choisi s'applique au départ (rechargement de la page puis départ automatique)
+  const goNow=()=>$('go').click();
+  if(sessionStorage.getItem('envol_go')){sessionStorage.removeItem('envol_go');setTimeout(goNow,300);}
+  $('go').addEventListener('click',e=>{const p=PERSOS[pv.i];if(p!==perso){e.stopImmediatePropagation();
+    localStorage.setItem('envol_perso',p.id);sessionStorage.setItem('envol_go','1');location.reload();}},{capture:true});
   $('go').onclick=()=>{initAudio();actx.resume?.();
     if(!running){running=true;resetPlayer();resetCourse();msg(`En selle sur le ${broom.name} !`,2.5);}
     else{paused=false;}
