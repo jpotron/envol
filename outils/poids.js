@@ -1,0 +1,4 @@
+// Ce que coûte chaque famille d'objets dans une vue : temps de la puce (ms) sans elle. Voir poids.sh
+import { pret, voir } from './planche.js';
+export default async function (v, cas) { const ev = c => window.__envol.ev(c); await pret(); const gl = ev('renderer.getContext()'), px = new Uint8Array(4), fin = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }; voir(v, 6); const T = () => { ev('image(1/60)'); fin(); let b = 1e9; for (let k = 0; k < 2; k++) { const t = performance.now(); for (let i = 0; i < 3; i++) ev('image(1/60)'); fin(); b = Math.min(b, (performance.now() - t) / 3); } return +b.toFixed(1); }; const R = { tout: T(), dessins: ev('[renderer.info.render.calls,renderer.info.render.triangles]') };
+  for (const [n, avant, apres] of cas) { try { ev(avant); R[n] = T(); } catch (e) { R[n] = e.message; } try { ev(apres); } catch (e) { } } return R; }
