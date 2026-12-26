@@ -3,14 +3,14 @@
     "name": "Envol",
     "slug": "envol",
     "owner": "potronjm",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "landscape",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#120c06",
     "android": {
       "package": "com.potronjm.envol",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundColor": "#1d1645"
