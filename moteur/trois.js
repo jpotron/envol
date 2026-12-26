@@ -39,7 +39,8 @@ float ff=1.-exp(-fogDensity*fogDensity*D*D);
 float ff=smoothstep(fogNear,fogFar,D);
 #endif
 float so=max(dot(vd,uBrSol.xyz),0.);gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor+uBrCol*uBrSol.w*(.35*pow(so,4.)+.65*pow(so,24.)),ff);${PLIE}}\n#endif\n#else\n${C.fog_fragment}\n#endif`;
-    if (!om) return; const t = q.rond ? `{float a=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2831853;vec2 e=vec2(cos(a),sin(a))*L*1.7;mat2 R=mat2(e.x,e.y,-e.y,e.x);r=0.;for(int i=0;i<8;i++)r+=texture(S,vec3(q.xy+R*DISQ[i],q.z));r*=.125;}` : `{float e=L*.9;r=.25*(texture(S,vec3(q.xy+vec2(e,e*.4),q.z))+texture(S,vec3(q.xy+vec2(-e*.4,e),q.z))+texture(S,vec3(q.xy+vec2(-e,-e*.4),q.z))+texture(S,vec3(q.xy+vec2(e*.4,-e),q.z)));}`;
+    C.lights_fragment_maps = `#if !defined(FEUILLE) || !defined(PONT)\n${C.lights_fragment_maps}\n#elif defined( USE_ENVMAP )\niblIrradiance += getIBLIrradiance( geometryNormal );\n#endif`; // feuillages : pas de reflet du ciel, invisible sur une feuille et long à calculer
+    if (!om) return; const t = q.rond ? `{float a=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2831853;vec2 e=vec2(cos(a),sin(a))*L*1.7;mat2 R=mat2(e.x,e.y,-e.y,e.x);r=0.;for(int i=1;i<5;i++)r+=texture(S,vec3(q.xy+R*DISQ[i],q.z));if(r>.01&&r<3.99){r+=texture(S,vec3(q.xy+R*DISQ[0],q.z));for(int i=5;i<8;i++)r+=texture(S,vec3(q.xy+R*DISQ[i],q.z));r*=.125;}else r*=.25;}` : `{float e=L*.9;r=.25*(texture(S,vec3(q.xy+vec2(e,e*.4),q.z))+texture(S,vec3(q.xy+vec2(-e*.4,e),q.z))+texture(S,vec3(q.xy+vec2(-e,-e*.4),q.z))+texture(S,vec3(q.xy+vec2(e*.4,-e),q.z)));}`;
     C.lights_pars_begin += `\n#ifdef PONT
 uniform sampler2DShadow uOmP,uOmL,uOmD;uniform mat4 uOmVP,uOmVL,uOmVD;uniform vec4 uOmT;
 const vec2 DISQ[8]=vec2[8](vec2(.354,0.),vec2(-.452,.414),vec2(.069,-.787),vec2(.569,.742),vec2(-.984,-.174),vec2(.888,-.522),vec2(-.314,.997),vec2(-.402,-.861));
@@ -50,7 +51,11 @@ float lisO(sampler2DShadow S,vec3 q,float L){return texture(S,q);}
 float lisO(sampler2DShadow S,vec3 q,float L){float r;${t}return r;}
 #endif
 // P, N, L : vus de la caméra ; uOmT : mètres par point de chaque carte (proche, lointaine, mobile), et 1 si les cartes servent
-float ombreSoleil(vec3 P,vec3 N,vec3 L){if(uOmT.w<.5)return 1.;float d=.6+2.2*(1.-clamp(dot(N,L),0.,1.)),r=1.;vec3 q=(uOmVP*vec4(P+N*uOmT.x*d,1.)).xyz*.5+.5;vec2 b=abs(q.xy-.5);float k=q.z<1.?smoothstep(.45,.495,max(b.x,b.y)):1.;
+float ombreSoleil(vec3 P,vec3 N,vec3 L){if(uOmT.w<.5)return 1.;
+#ifndef FEUILLE
+  if(dot(N,L)<-.25)return 0.; // dos au soleil : rien à chercher
+#endif
+  float d=.6+2.2*(1.-clamp(dot(N,L),0.,1.)),r=1.;vec3 q=(uOmVP*vec4(P+N*uOmT.x*d,1.)).xyz*.5+.5;vec2 b=abs(q.xy-.5);float k=q.z<1.?smoothstep(.45,.495,max(b.x,b.y)):1.;
   if(k<1.)r=lisO(uOmP,q-vec3(0.,0.,.00004),1./float(textureSize(uOmP,0).x));
   if(k>0.){q=(uOmVL*vec4(P+N*uOmT.y*d,1.)).xyz*.5+.5;b=abs(q.xy-.5);float m=max(b.x,b.y),f=1.;if(m<.498&&q.z<1.)f=mix(lisO(uOmL,q-vec3(0.,0.,.0001),1./float(textureSize(uOmL,0).x)),1.,smoothstep(.45,.498,m));r=mix(r,f,k);}
 #ifndef FEUILLE

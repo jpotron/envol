@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-version="envol-v3" data-date="26 décembre 2026">
+<html lang="fr" data-version="envol-v4" data-date="26 décembre 2026">
 <head>
 <meta charset="utf-8">
 <title>Envol — Simulateur de balai magique</title>
@@ -367,7 +367,7 @@ const hdrSkyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,f
 const ZERO_M=new THREE.Matrix4().makeScale(0,0,0);
 class NearSet{
   constructor(items,R,maxPer,parent=scene){this.parent=parent;this.items=items;this.R=R;this.maxPer=maxPer;this.variants=[];this.cx=1e9;this.cz=1e9;this.tri=new Tri(THREE);}
-  addVariant(parts){const meshes=parts.map(p=>{const m=new THREE.InstancedMesh(p.geo,p.mat,this.maxPer);m.count=0;m.castShadow=p.shadow!==false;m.receiveShadow=true;m.frustumCulled=false;this.parent.add(m);return m;});
+  addVariant(parts){const meshes=parts.map(p=>{const m=new THREE.InstancedMesh(p.geo,p.mat,this.maxPer);m.count=0;m.castShadow=p.shadow!==false;m.receiveShadow=true;m.frustumCulled=false;if(p.ordre)m.renderOrder=p.ordre;this.parent.add(m);return m;});
     const g=parts[0].geo;g.computeBoundingSphere();const b=g.boundingSphere.clone();if(parts[0].fix)b.applyMatrix4(parts[0].fix);
     this.variants.push({meshes,fix:parts.map(p=>p.fix||new THREE.Matrix4()),b,n:0,M:parts.map(()=>new Float32Array(this.maxPer*16)),C:new Float32Array(this.maxPer*4)});this.cx=1e9;pont.arefaire=true;}
   update(cx,cz,force){if(!this.variants.length)return;if(!force&&Math.hypot(cx-this.cx,cz-this.cz)<25)return;this.cx=cx;this.cz=cz;
@@ -646,13 +646,15 @@ function buildTrees(){
     const bm=t.branchesMesh.material,lm=t.leavesMesh.material;
     const bark=new THREE.MeshStandardMaterial({map:bm.map,normalMap:bm.normalMap,normalScale:bm.normalScale,color:bm.color,roughness:.95,metalness:0});
     const leaf=new THREE.MeshStandardMaterial({map:lm.map,color:lm.color,side:THREE.DoubleSide,alphaTest:lm.alphaTest||.5,roughness:.8,metalness:0});leaf.defines={...leaf.defines,FEUILLE:1};leaf.alphaToCoverage=Q.msaa>0;
-    leaf.onBeforeCompile=(sh,r)=>{lm.onBeforeCompile(sh,r);sh.vertexShader=sh.vertexShader.replace("vec4 mvPosition = vec4(transformed, 1.0);",`vec4 mvPosition = vec4(transformed, 1.0);
+    const vent={value:0};leaf.onBeforeCompile=(sh,r)=>{lm.onBeforeCompile(sh,r);sh.uniforms.uTime=vent;/* le même vent pour tous les dessins de cet arbre */sh.vertexShader=sh.vertexShader.replace("vec4 mvPosition = vec4(transformed, 1.0);",`vec4 mvPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 mvPosition=instanceMatrix*mvPosition;
 #endif
 `);};
     leaf.customProgramCacheKey=()=>"ezleaf";
-    built.push({t,k,parts:[{geo:t.branchesMesh.geometry,mat:bark,fix},{geo:t.leavesMesh.geometry,mat:leaf,fix}]});
+    // les feuilles se cachent les unes les autres : leur profondeur seule d abord, puis la lumière sur celles qu on voit vraiment
+    const voile=new THREE.MeshBasicMaterial({map:lm.map,side:THREE.DoubleSide,alphaTest:leaf.alphaTest,colorWrite:false,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2,fog:false});voile.alphaToCoverage=leaf.alphaToCoverage;voile.onBeforeCompile=leaf.onBeforeCompile;voile.customProgramCacheKey=()=>"ezvoile";leaf.depthWrite=false;
+    built.push({t,k,parts:[{geo:t.branchesMesh.geometry,mat:bark,fix},{geo:t.leavesMesh.geometry,mat:leaf,fix},{geo:t.leavesMesh.geometry,mat:voile,fix,shadow:false,ordre:-1}]});
     console.log('Arbre',p,'triangles',t.triangleCount,'hauteur brute',(bb.max.y-bb.min.y).toFixed(1));}
   built.forEach((b,i)=>{const S=i<5?treeSet:bushSet;S.addVariant(b.parts);S.variants.at(-1).k=b.k;ezTrees.push(b.t);});
 }

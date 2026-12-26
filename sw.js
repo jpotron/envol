@@ -3,7 +3,7 @@
 // - bibliothèques, textures, modèles, ciels : cache d'abord (gros fichiers qui ne changent pas)
 // À chaque publication : changer VERSION ici ET data-version, data-date dans index.html (la même valeur).
 // LOURD ne change que si un fichier de assets/ ou lib/ change : les 100 Mo ne sont ainsi téléchargés qu'une fois.
-const VERSION='envol-v3',LOURD='envol-v2';
+const VERSION='envol-v4',LOURD='envol-v2';
 const JEU=['./','index.html','manifest.webmanifest','icones/icone-192.png','icones/icone-512.png','js/image.js',
   ...['cadence','ecran','gpu','majour','maths','nuanceurs','ombres','puce','semis','trois'].map(m=>'moteur/'+m+'.js')];
 const GROS=['lib/three/build/three.module.js','lib/ez-tree/build/ez-tree.es.js'],lourd=u=>/\/(assets|lib)\//.test(new URL(u,location).pathname);

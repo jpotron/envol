@@ -24,6 +24,7 @@ vec3 refletAmb(vec3 F0,float ro,float nv){vec4 c0=vec4(-1.,-.0275,-.572,.022),c1
 `;
 // Reflet des flaques : on suit le rayon dans l'image précédente. REFLETS : nombre de pas ; a : part du reflet trouvée ; si a = 0, r = 1 quand le rayon est sorti de l'image avant de toucher quoi que ce soit.
 // Chaque pas est ALLONGE fois plus long que le précédent (14 et 1.38 : 7 m ; 17 et 1.45 : 40 m).
+// g : distance (m) à laisser passer avant de chercher, pour qu'un sol bombé ne se reflète pas lui-même.
 export const MIROIR = `
 #ifndef REFLETS
 #define REFLETS 14
@@ -31,7 +32,7 @@ export const MIROIR = `
 #endif
 uniform sampler2D uAvant,uProfA;uniform mat4 uVPA;uniform vec4 uProj;
 float lineaire(float z){return uProj.x/(z*2.-1.+uProj.y);}
-vec4 miroir(vec3 P,vec3 R,float g){float t=.10,ta=0.;vec4 r=vec4(0.);for(int i=0;i<REFLETS;i++){vec4 q=uVPA*vec4(P+R*t,1.);if(q.w<.05){r.r=1.;break;}vec2 u=q.xy/q.w*.5+.5;if(u.x<0.||u.y<0.||u.x>1.||u.y>1.){r.r=1.;break;}float z=-lineaire(textureLod(uProfA,u,0.).r);if(q.w>z+.02&&q.w<z+.35+t*.45){float a0=ta,b0=t;for(int j=0;j<4;j++){float m=(a0+b0)*.5;q=uVPA*vec4(P+R*m,1.);u=q.xy/q.w*.5+.5;z=-lineaire(textureLod(uProfA,u,0.).r);if(q.w>z+.02)b0=m;else a0=m;}vec2 b=min(u,1.-u);r=vec4(textureLod(uAvant,u,0.).rgb,smoothstep(0.,.08,b.x)*smoothstep(0.,.08,b.y));break;}ta=t;t*=ALLONGE;}return r;}
+vec4 miroir(vec3 P,vec3 R,float g){float t=.10+g,ta=0.;vec4 r=vec4(0.);for(int i=0;i<REFLETS;i++){vec4 q=uVPA*vec4(P+R*t,1.);if(q.w<.05){r.r=1.;break;}vec2 u=q.xy/q.w*.5+.5;if(u.x<0.||u.y<0.||u.x>1.||u.y>1.){r.r=1.;break;}float z=-lineaire(textureLod(uProfA,u,0.).r);if(q.w>z+.02&&q.w<z+.35+t*.45){float a0=ta,b0=t;for(int j=0;j<4;j++){float m=(a0+b0)*.5;q=uVPA*vec4(P+R*m,1.);u=q.xy/q.w*.5+.5;z=-lineaire(textureLod(uProfA,u,0.).r);if(q.w>z+.02)b0=m;else a0=m;}vec2 b=min(u,1.-u);r=vec4(textureLod(uAvant,u,0.).rgb,smoothstep(0.,.08,b.x)*smoothstep(0.,.08,b.y));break;}ta=t;t*=ALLONGE;}return r;}
 `;
 // Creusement des matières (joints, briques, pavés) : on avance dans l'épaisseur jusqu'à toucher la surface. R : distance où il s'arrête ; am : profondeur en tours d'image ;
 // Vt : regard dans le repère de la surface ; h : hauteur touchée. Renvoie l'endroit de l'image où la surface est vraiment vue.
@@ -73,10 +74,10 @@ float ombreL(vec3 P,vec3 N,vec2 ec,float loin){
     vec2 h=texelFetch(uOmH,ivec2(s.xy*vec2(textureSize(uOmH,0))),0).rg;if(s.z<h.r)r=1.;else if(s.z>h.g+.0015)r=0.;else{
 #ifdef DOUCE
     // l'ombre s'adoucit en s'éloignant de ce qui la porte
-    float a=grain(ec)*6.2831853;mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));float zb=0.,nb=0.;ivec2 T=textureSize(uOmB,0);
-    for(int i=0;i<6;i++){vec2 u=s.xy+DISQ[i]*(.09/uOmK.y);float z=texelFetch(uOmB,clamp(ivec2(u*vec2(T)),ivec2(0),T-1),0).r;if(z<s.z-.0006){zb+=z;nb++;}}
-    {
-    float pen=nb>0.?clamp((s.z-zb/nb)*uOmK.z*uOmK.w,.010,.085):.012;vec2 e=vec2(max(pen/uOmK.y,uOmK.x*1.1));r=0.;
+    float a=grain(ec)*6.2831853;mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));float zb=0.,nb=0.,se=.0006+min(.09*sqrt(max(1.-nl*nl,0.))/max(nl,.1),.6)/uOmK.z;ivec2 T=textureSize(uOmB,0); // se : une surface en pente ne se prend pas pour un obstacle
+    for(int i=0;i<6;i++){vec2 u=s.xy+DISQ[i]*(.09/uOmK.y);float z=texelFetch(uOmB,clamp(ivec2(u*vec2(T)),ivec2(0),T-1),0).r;if(z<s.z-se){zb+=z;nb++;}}
+    if(nb<.5)r=texture(uOmS,vec3(s.xy,s.z-BIAIS_FIXE*.4)); // rien au-dessus : une seule lecture suffit (ombres de contact)
+    else{float pen=clamp((s.z-zb/nb)*uOmK.z*uOmK.w,.010,.085);vec2 e=vec2(max(pen/uOmK.y,uOmK.x*1.1));r=0.;
     for(int i=0;i<8;i++)r+=texture(uOmS,vec3(s.xy+R*DISQ[i]*e,s.z-BIAIS_FIXE*.4-.0004*pen));r*=.125;}
 #elif defined(UNE)
     r=texture(uOmS,vec3(s.xy,s.z-BIAIS_FIXE));
@@ -87,7 +88,12 @@ float ombreL(vec3 P,vec3 N,vec2 ec,float loin){
 #endif
     }r=mix(r,loin,smoothstep(.46,.498,max(b.x,b.y)));}
 #ifdef CORPS_OMBRE
-  for(int i=0;i<NB_CORPS;i++){if(float(i)+.5>uOmDOn)break;vec3 q=(uOmN[i]*vec4(Q,1.)).xyz*.5+.5;if(all(greaterThan(q,vec3(.002)))&&all(lessThan(q,vec3(.998)))){vec2 e=vec2(1.2,.5)/float(textureSize(uOmD,0).y),k=vec2(1./float(NB_CORPS),1.);q.x=(q.x+float(i))*k.x;q.z-=BIAIS_CORPS;r=min(r,.25*(texture(uOmD,q+vec3(e*k,0.))+texture(uOmD,q+vec3(vec2(-e.y,e.x)*k,0.))+texture(uOmD,q+vec3(-e*k,0.))+texture(uOmD,q+vec3(vec2(e.y,-e.x)*k,0.))));}}
+  for(int i=0;i<NB_CORPS;i++){if(float(i)+.5>uOmDOn)break;vec3 q=(uOmN[i]*vec4(Q,1.)).xyz*.5+.5;if(all(greaterThan(q,vec3(.002)))&&all(lessThan(q,vec3(.998)))){vec2 e=vec2(1.2,.5)/float(textureSize(uOmD,0).y),k=vec2(1./float(NB_CORPS),1.);q.x=(q.x+float(i))*k.x;q.z-=BIAIS_CORPS;
+#ifdef CORPS_UNE
+    r=min(r,texture(uOmD,q));}}
+#else
+    r=min(r,.25*(texture(uOmD,q+vec3(e*k,0.))+texture(uOmD,q+vec3(vec2(-e.y,e.x)*k,0.))+texture(uOmD,q+vec3(-e*k,0.))+texture(uOmD,q+vec3(vec2(e.y,-e.x)*k,0.))));}}
+#endif
 #endif
   return r;}
 float ombre(vec3 P,vec3 N,vec2 ec){return ombreL(P,N,ec,1.);}
@@ -172,7 +178,7 @@ void main(){
   float nv=max(dot(N,-V),.02);vec3 R=reflect(V,N);R.y=max(R.y,-.2);
   float oc=clamp(lum(am)/lum(uCielM)*1.25,.02,1.);vec3 ev=textureLod(uEnv,R,ro*uEnvM).rgb*oc;
 #ifdef FLAQUE
-  if(fl>.3&&d<30.){vec3 Rf=normalize(R+vec3(br.r-.5,0.,br.b-.5)*.012);vec4 m=miroir(vP,Rf,grain(gl_FragCoord.xy));ev=mix(ev,m.rgb,m.a);}
+  if(fl>.3&&d<30.){vec3 Rf=normalize(R+vec3(br.r-.5,0.,br.b-.5)*.012);vec4 m=miroir(vP,Rf,0.);ev=mix(ev,m.rgb,m.a);}
 #endif
   r+=ev*refletAmb(F0,ro,nv);
   if(so>0.)r+=min(eclat(N,V,uSol,max(ro,.05),F0)*S*nl,vec3(30.));
@@ -294,7 +300,7 @@ export const PELLICULE = `uniform vec4 uTon;uniform vec3 uTeinteO,uTeinteC;
 vec3 agx(vec3 v){const mat3 A=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);v=A*max(v,vec3(1e-6));v=clamp(log2(v),-12.47393,4.026069);v=(v+12.47393)/16.5;vec3 x=v*v,y=x*x;return 15.5*y*x-40.14*y*v+31.96*y-6.868*x*v+.4298*x+.1191*v-.00232;}
 vec3 fin(vec3 v){const mat3 I=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);return I*v;}
 vec3 ecran(vec3 c){vec3 v=agx(c);float l=dot(v,vec3(.2126,.7152,.0722));v=pow(max(v*mix(uTeinteO,uTeinteC,smoothstep(.15,.75,l)),0.),vec3(uTon.y));l=dot(v,vec3(.2126,.7152,.0722));v=l+(v-l)*uTon.z;return fin(v);}`;
-// Options : MAL (vision blessée), VITESSE (flou qui file vers les bords ; avec NETS, deux ronds restent nets), GOUTTES (eau sur la visière), CASQUE (bord sombre d'un casque), BORD (voile de couleur au bord de l'image : givre, danger)
+// Options : MAL (vision blessée), VITESSE (flou qui file vers les bords ; avec NETS, deux ronds restent nets), GOUTTES (eau sur la visière), CASQUE (bord sombre d'un casque), BORD (voile de couleur au bord de l'image : givre, danger), SOLEIL (éblouissement : voile chaud, étoile, reflets dans l'objectif ; avec SOLEIL_VU, il s'éteint tout seul quand quelque chose passe devant le soleil), TACHES (sang ou boue sur l'objectif)
 export const FINAL_F = PELLICULE + `in vec2 vUV;uniform sampler2D uT,uB,uO;uniform vec2 uPx;uniform float uTemps,uNet,uHalo;uniform vec4 uProj;uniform float uPli;out vec4 sortie;
 vec3 lire(vec2 u){vec3 c=texture(uT,u).rgb;return c/max(1.-uPli*max(c.r,max(c.g,c.b)),.016);}
 #ifdef RAYONS
@@ -324,6 +330,21 @@ vec2 goutte(vec2 q,float n){vec2 g=vec2(n,n*uPx.x/uPx.y);vec2 i=floor(q*g),k=fra
 #ifdef CASQUE
 uniform float uCasque;
 #endif
+#ifdef TACHES
+uniform sampler2D uTaches;uniform vec2 uTache; // image de bruit qui se répète ; force, tirage
+#endif
+#ifdef SOLEIL
+#if defined(SOLEIL_VU)&&!defined(RAYONS)
+uniform sampler2D uProf;
+#endif
+uniform vec3 uSoleil; // place du soleil dans l'image, force (0 : caché)
+vec3 eblouit(){float as=uPx.y/uPx.x,k=uSoleil.z;
+#ifdef SOLEIL_VU
+  {float v=0.;for(int i=0;i<5;i++){vec2 u=uSoleil.xy+vec2(i==1?.012:i==2?-.012:0.,i==3?.012:i==4?-.012:0.)*vec2(1./as,1.);v+=step(1.,textureLod(uProf,clamp(u,.001,.999),0.).r);}k*=v*.2;if(k<.003)return vec3(0.);}
+#endif
+  vec2 q=(vUV-uSoleil.xy)*vec2(as,1.);float r=length(q),an=atan(q.y,q.x);vec3 g=vec3(1.,.72,.42)*(.24*exp(-r*3.2)+2.2*exp(-r*r*38.))+vec3(1.,.80,.52)*1.5*pow(abs(cos(an*3.+.5)),46.)*exp(-r*5.)+vec3(1.,.70,.42)*.5*exp(-abs(q.y)*70.)*exp(-abs(q.x)*2.2);
+  vec2 ax=vec2(.5)-uSoleil.xy;vec3 h=vec3(0.);for(int i=0;i<5;i++){float t=i==0?.55:i==1?1.25:i==2?1.62:i==3?1.95:2.35,R=i==0?.030:i==1?.055:i==2?.022:i==3?.095:.045,e=length((vUV-uSoleil.xy-ax*t)*vec2(as,1.));h+=(i==1?vec3(.30,.75,.45):i==3?vec3(.35,.45,.95):vec3(.95,.55,.25))*(smoothstep(R,R*.86,e)*.5+smoothstep(R*.13,.0,abs(e-R*.93))*.35);}return (g+h*.10)*k;}
+#endif
 void main(){vec2 U=vUV;
 #ifdef GOUTTES
   if(uEau>.02){U+=goutte(U,9.)+goutte(U+.37,17.);U=clamp(U,.002,.998);}
@@ -342,19 +363,26 @@ void main(){vec2 U=vUV;
 #ifdef NETS
   f*=net();
 #endif
-  if(f>.002){float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 q=c;for(int i=1;i<8;i++)q+=texture(uT,U-dv*f*((float(i)-j)/8.)).rgb;c=q/8.;}}
+  if(f>.002){float j=fract(52.9829189*fract(dot(gl_FragCoord.xy+fract(uTemps*7.)*61.,vec2(.06711056,.00583715))));vec3 q=c;for(int i=1;i<8;i++)q+=texture(uT,U-dv*f*((float(i)-j)/8.)).rgb;c=q/8.;}}
 #endif
   c=c/max(1.-uPli*max(c.r,max(c.g,c.b)),.016);c=mix(c,bl,uHalo);
 #ifdef RAYONS
   c+=rayons(U);
 #endif
+#ifdef SOLEIL
+  c=ecran(c*ex+(uSoleil.z>.003?eblouit():vec3(0.)));
+#else
   c=ecran(c*ex);
+#endif
   c*=1.-dot(c0,c0)*uTon.w;
 #ifdef MAL
   {float vi=dot(c0,c0);c=mix(c,vec3(lu(c))*vec3(.75,.10,.07)+vec3(.10,0.,0.),uMal*smoothstep(.06,.42,vi+.10*uMal));}
 #endif
 #ifdef BORD
   c=mix(c,uBord.rgb,uBord.a*smoothstep(.02,.50,dot(c0,c0)));
+#endif
+#ifdef TACHES
+  if(uTache.x>.01){vec2 a=vUV*vec2(2.1,1.05)+uTache.y*.37;vec4 n=texture(uTaches,a),m=texture(uTaches,a*3.3+.4);float q=n.g*.56+m.r*.40+smoothstep(.06,.42,dot(c0,c0))*.22,k=smoothstep(.735,.775,q-(1.-uTache.x)*.30);c=mix(c,(c*vec3(.50,.045,.035)+vec3(.050,.002,.001))*(1.-.45*smoothstep(.76,.86,q)),k*.86);}
 #endif
 #ifdef CASQUE
   c*=1.-uCasque*.85*smoothstep(.60,.72,length((vUV-.5)*vec2(1.,.92)));
